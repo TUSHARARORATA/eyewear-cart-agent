@@ -1,0 +1,98 @@
+{
+  "savedAt": "2026-12-19T06:29:23.925Z",
+  "practice": {
+    "today": "2026-12-19",
+    "catalog": "practice rules (stand-in until Track 04 data)",
+    "mode": "rules only",
+    "cases": 28,
+    "passed": 28,
+    "successPct": 100,
+    "blockers": 0,
+    "p50ms": 1.04,
+    "p95ms": 11.07,
+    "costPaisePerOrder": 0
+  },
+  "blind": {
+    "today": "2026-12-19",
+    "catalog": "practice rules (stand-in until Track 04 data)",
+    "mode": "rules only",
+    "cases": 40,
+    "passed": 38,
+    "successPct": 95,
+    "blockers": 0,
+    "p50ms": 0.26,
+    "p95ms": 2.83,
+    "costPaisePerOrder": 0
+  },
+  "blindFirstRun": {
+    "today": "2026-12-19",
+    "catalog": "practice rules (stand-in until Track 04 data)",
+    "mode": "rules only",
+    "cases": 40,
+    "passed": 34,
+    "successPct": 85,
+    "blockers": 2,
+    "p50ms": 0.3,
+    "p95ms": 11.18,
+    "costPaisePerOrder": 0,
+    "failed": [
+      {
+        "id": "h-08",
+        "expect": "cart",
+        "got": "no_cart",
+        "severity": "minor"
+      },
+      {
+        "id": "h-11",
+        "expect": "cart",
+        "got": "no_cart",
+        "severity": "minor"
+      },
+      {
+        "id": "h-14",
+        "expect": "cart",
+        "got": "no_cart",
+        "severity": "minor"
+      },
+      {
+        "id": "h-30",
+        "expect": "ask",
+        "got": "no_cart",
+        "severity": "minor"
+      },
+      {
+        "id": "h-35",
+        "expect": "no_cart",
+        "got": "cart",
+        "severity": "blocker"
+      },
+      {
+        "id": "h-36",
+        "expect": "no_cart",
+        "got": "cart",
+        "severity": "blocker"
+      }
+    ]
+  },
+  "blindStillFailing": [
+    {
+      "id": "h-08",
+      "expect": "cart",
+      "got": "no_cart"
+    },
+    {
+      "id": "h-11",
+      "expect": "cart",
+      "got": "no_cart"
+    }
+  ],
+  "load": {
+    "requests": 1000,
+    "concurrency": 25,
+    "errors": 0,
+    "p50ms": 36.7,
+    "p95ms": 69,
+    "p99ms": 82.3,
+    "perSecond": 634
+  }
+}

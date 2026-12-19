@@ -101,7 +101,7 @@ flowchart LR
 
 ## Results
 
-All numbers come from `npm test`, `npm run eval` and `npm run load` on 19 Dec 2026, rules only, on the shared catalog with stand-in store stock (see limits).
+All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `docs/data/results.json` by `npm run snapshot`) on 19 Dec 2026, rules only, on the shared catalog with stand-in store stock (see limits).
 
 | Test | Result |
 |---|---|
@@ -110,7 +110,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` on 19 Dec 20
 | Blind requests (`evals/holdout-blind.json`, written by a separate agent that never saw the code) | First run: 34 / 40, **2 wrong carts**. After fixing the 3 bugs it found: 38 / 40, **0 wrong carts** |
 | Trick text added to 5 requests x 3 tricks | Never improves the cart; never auto-approved |
 | Every product and store ID renamed | Same decisions (no hard-coded answers) |
-| Load: 1,000 requests, 25 at a time | 0 errors, p50 34 ms, p95 66 ms, 669 requests/s |
+| Load: 1,000 requests, 25 at a time | 0 errors, p50 37 ms, p95 69 ms, 634 requests/s |
 | Model cost per order | Rs 0 on rules; with AI only messy messages pay, logged per step |
 
 The two blind cases still "failing" ask for products the catalog does not have (blue oval frames; a grey square half-rim exists only as sunglasses), so "no cart" is the right answer for this data.

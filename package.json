@@ -10,7 +10,8 @@
     "eval": "tsx src/eval/run.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "load": "tsx src/eval/load.ts"
+    "load": "tsx src/eval/load.ts",
+    "snapshot": "tsx src/eval/snapshot.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",

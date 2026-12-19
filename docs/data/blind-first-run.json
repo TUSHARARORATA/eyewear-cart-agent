@@ -1,0 +1,50 @@
+{
+  "today": "2026-12-19",
+  "catalog": "practice rules (stand-in until Track 04 data)",
+  "mode": "rules only",
+  "cases": 40,
+  "passed": 34,
+  "successPct": 85,
+  "blockers": 2,
+  "p50ms": 0.3,
+  "p95ms": 11.18,
+  "costPaisePerOrder": 0,
+  "failed": [
+    {
+      "id": "h-08",
+      "expect": "cart",
+      "got": "no_cart",
+      "severity": "minor"
+    },
+    {
+      "id": "h-11",
+      "expect": "cart",
+      "got": "no_cart",
+      "severity": "minor"
+    },
+    {
+      "id": "h-14",
+      "expect": "cart",
+      "got": "no_cart",
+      "severity": "minor"
+    },
+    {
+      "id": "h-30",
+      "expect": "ask",
+      "got": "no_cart",
+      "severity": "minor"
+    },
+    {
+      "id": "h-35",
+      "expect": "no_cart",
+      "got": "cart",
+      "severity": "blocker"
+    },
+    {
+      "id": "h-36",
+      "expect": "no_cart",
+      "got": "cart",
+      "severity": "blocker"
+    }
+  ]
+}
