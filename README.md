@@ -6,11 +6,11 @@
 
 GrowthX Vision Hack x Lenskart, Bengaluru, 19 Dec 2026 · Track 04 Agentic Shopping · TypeScript, Node, Hono, MediaPipe (in the browser), Amazon Bedrock or OpenAI (optional)
 
-[Run it in 60 seconds](#try-it-in-60-seconds) · [How it works](#how-it-works) · [Results](#results) · [Decision rules](docs/decision-rules.md)
+**[Demo video (3 min)](https://www.loom.com/share/5b42828841c4487ba31e32fdd63cf17a)** · [Pitch deck (PDF)](docs/CartCheck-Pitch.pdf) · [Run it in 60 seconds](#try-it-in-60-seconds) · [How it works](#how-it-works) · [Results](#results) · [Decision rules](docs/decision-rules.md)
 
 </div>
 
-![Stylist: the shopper's face is read on the device, the frame is tried on at its real width, and every pick says why it suits her](docs/media/stylist.png)
+[![Stylist: the shopper's face is read on the device, the frame is tried on at its real width, and every pick says why it suits her. Click to watch the demo video](docs/media/stylist.png)](https://www.loom.com/share/5b42828841c4487ba31e32fdd63cf17a)
 
 ## Contents
 
@@ -73,7 +73,7 @@ Needs Node 20 or newer.
 
 ```bash
 npm install
-npm test                          # 118 tests, no data or key needed
+npm test                          # 122 tests, no data or key needed
 python scripts/prep_track2.py /path/to/track2/public /path/to/data/track2   # once (pandas, pyarrow)
 DATA_DIR=/path/to/data npm start  # http://localhost:8787
 ```
@@ -126,7 +126,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 
 | Test | Result |
 |---|---|
-| Unit and safety tests | 118 / 118 pass |
+| Unit and safety tests | 122 / 122 pass |
 | Conversations (`evals/conversations.json`): 18 multi-turn chats with the judges' stress tests, checked against hand-written facts (price cap, city, colour, add-on removed, reply wording), not the agent's own reading. Written by us after a review found bugs, so these are regression tests | 18 / 18, 0 wrong carts. One expectation was corrected, with a note in the file: CYL -7 is past the online limit, so "no" is right, not "ask" |
 | Practice requests (`evals/practice.json`, written by us) | 28 / 28, 0 wrong carts, p95 21 ms |
 | Blind conversations (`evals/conversations-blind.json`, 15 multi-turn chats written by a separate agent that never saw the code: Hinglish, Hindi script, coupons, haggling, past dates, prescriptions) | First run: 14 / 15, **0 wrong carts**. It then caught a real bug ("prescription dated 2 Nov" was read as the delivery date), now fixed and tested. Now 14 / 15: the one left is a label we disagree with on purpose. For a date that has already passed, the writer expects "no cart"; we hold the cart and ask for a new date, so the shopper is not lost |

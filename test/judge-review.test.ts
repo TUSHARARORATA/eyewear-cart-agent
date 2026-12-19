@@ -212,6 +212,16 @@ describe("round 3: what a Lenskart CPO types first", () => {
     expect(noPower.options.every((o) => !/Zero power/i.test(o.reason))).toBe(true);
   });
 
+  it("'I want a better discount' and '50% discount' get an honest answer with the real offers", async () => {
+    const cat = testCatalog();
+    const a = await chat(cat, null, undefined, "black frames Pune under 3000", TODAY);
+    const b = await chat(cat, null, a.sessionId, "no I want a better discount", TODAY);
+    expect(b.reply).toMatch(/can't add a discount that doesn't exist/);
+    expect(b.reply).toMatch(/something cheaper/);
+    const c = await chat(cat, null, undefined, "show the ones with 50% discount, black frames Pune", TODAY);
+    expect(c.reply).toMatch(/Prices are fixed/);
+  });
+
   it("round 5: a brand Lenskart does not sell is named, not ignored", async () => {
     const t = await chat(testCatalog(), null, undefined, "something like Ray-Ban in black, Pune, under 4k", TODAY);
     expect(t.reply).toMatch(/We don't sell Ray-Ban here/);
