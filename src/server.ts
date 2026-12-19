@@ -21,6 +21,7 @@ const CAPTURED = "evals/captured.json";
 app.get("/", (c) => c.html(readFileSync("public/index.html", "utf8")));
 app.get("/face.js", (c) => c.body(readFileSync("public/face.js", "utf8"), 200, { "content-type": "text/javascript; charset=utf-8" }));
 
+app.get("/api/impact", (c) => c.json(existsSync("docs/data/returns-impact.json") ? JSON.parse(readFileSync("docs/data/returns-impact.json", "utf8")) : null));
 app.get("/api/info", (c) => c.json({
   products: cat.products.length, stores: cat.stores.length - 1, source: cat.source, today: today(),
   ai: ai ? { on: true, provider: provider(), models: MODELS } : { on: false, why: "no OpenAI or Bedrock key; running on rules" },

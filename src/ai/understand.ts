@@ -1,6 +1,6 @@
 import { Intent, Rx, SIZE_BANDS, SizeBand, rupees } from "../types.js";
 import { ADDONS, CITIES, COLORS, FRAME_TYPES, SHAPES, parseIntent } from "../intent/parse.js";
-import { BUDGET, LlmClient, LlmResponse } from "./llm.js";
+import { BUDGET, LlmClient, LlmResponse, MODELS, costPaise } from "./llm.js";
 import { guardCheck } from "./guard.js";
 
 export interface AiStep { step: string; ms: number; costPaise: number; detail: string }
@@ -84,6 +84,9 @@ export function validateAiIntent(j: any, today: string): { intent: Partial<Inten
 }
 
 /** Rules alone are enough when they found the main facts and nothing looks left over. */
+/** Numbers, number words and prescription words: where a bigger model can still read more from a short message. */
+const HARD_TO_READ = /\d|\b(hazaar|hazar|sau|lakh|dedh|dhai|do|teen|char|paanch|power|sph|cyl|axis|pd)\b/i;
+
 export function rulesAreEnough(i: Intent, message: string): boolean {
   const facts = [i.colors.length, i.shapes.length, i.kind != null && i.kind !== "eyeframe", i.budget != null, i.addOns.length, i.size != null].filter(Boolean).length;
   const powerWords = /\b(power|sph|cyl|axis|number|numbr|-\d|\+\d)/i.test(message);
@@ -136,13 +139,17 @@ export async function understand(client: LlmClient | null, message: string, toda
   if (rulesAreEnough(rules, message)) {
     steps[0].detail += "; rules were enough, no model call";
   } else {
+    let smallClean = false;
     for (const tier of ["small", "big"] as const) {
-      if (spent >= BUDGET.maxPaisePerTurn) { steps.push(step(`understand: ${tier} model`, null, "skipped: turn budget used")); break; }
+      const estimate = costPaise(MODELS[tier], Math.ceil((SYSTEM(today).length + message.length) / 3.5) + 300, 400);
+      if (spent + estimate > BUDGET.maxPaisePerTurn) { steps.push(step(`understand: ${tier} model`, null, `skipped: would pass the turn budget (about ${estimate.toFixed(0)} paise)`)); break; }
+      if (tier === "big" && smallClean && message.trim().split(/\s+/).length <= 8 && !HARD_TO_READ.test(message)) { steps.push(step("understand: big model", null, "skipped: short message, nothing more to read")); break; }
       try {
         const r = await client.json({ tier, system: SYSTEM(today), user: message.slice(0, 1500), schemaName: "intent", schema: INTENT_SCHEMA, maxTokens: 400 });
         spent += r.costPaise;
         const v = validateAiIntent(r.json, today);
         const ok = v.problems.length === 0 && v.confidence >= 0.6;
+        smallClean = v.problems.length === 0;
         const m = mergeReadings(rules, v.intent);
         intent = m.intent;
         steps.push(step(`understand: ${tier} model`, r, `confidence ${v.confidence.toFixed(2)}${v.problems.length ? `; dropped: ${v.problems.join(", ")}` : ""}${m.disagreements.length ? `; rules kept for ${m.disagreements.join(", ")}` : ""}`));

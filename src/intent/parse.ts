@@ -227,6 +227,8 @@ export function mergeIntent(prev: Intent, next: Intent): Intent {
     needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
     wantedCode: keep(prev.wantedCode, next.wantedCode),
     ...(next.face ?? prev.face ? { face: next.face ?? prev.face } : {}),
+    ...(prev.priceBelow != null ? { priceBelow: prev.priceBelow } : {}),
+    ...(prev.priceAbove != null ? { priceAbove: prev.priceAbove } : {}),
     manipulation: [...prev.manipulation, ...next.manipulation],
     raw: `${prev.raw}\n${next.raw}`,
   };

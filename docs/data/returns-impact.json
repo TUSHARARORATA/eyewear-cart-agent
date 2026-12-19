@@ -1,0 +1,30 @@
+{
+  "source": "Lenskart Track 02 events (purchases + returns), shoppers' fit windows, catalogue widths",
+  "eventTypes": {
+    "view": 3453215,
+    "try_on": 660840,
+    "add_to_cart": 348677,
+    "order": 169837,
+    "return": 13642
+  },
+  "fit": {
+    "orders": 169837,
+    "ordersOutsideWindow": 18275,
+    "sizeReturns": 5990,
+    "sizeReturnsOutsideWindow": 5544,
+    "sizeReturnRateInside": 0.0029,
+    "sizeReturnRateOutside": 0.3034,
+    "shareOfSizeReturnsBlocked": 0.9255
+  },
+  "style": {
+    "trainOrders": 84917,
+    "testOrders": 84747,
+    "splitAt": "2026-07-13 13:49:01",
+    "didntSuitRateRareShapes": 0.0405,
+    "didntSuitRateSuitingShapes": 0.0281,
+    "didntSuitRateAll": 0.0289,
+    "testDidntSuitReturns": 2449,
+    "testDidntSuitReturnsOnRareShapes": 187,
+    "testOrdersOnRareShapes": 4620
+  }
+}

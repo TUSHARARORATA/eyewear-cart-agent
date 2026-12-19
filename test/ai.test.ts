@@ -49,6 +49,13 @@ describe("AI reader", () => {
     expect(f.calls.filter((c) => c.schemaName === "intent").map((c) => c.tier)).toEqual(["small", "big"]);
   });
 
+  it("does not pay for the big model on a short question with nothing more to read", async () => {
+    const f = fake({ intent: aiIntent({ confidence: 0.3 }) });
+    const r = await understand(f.client, "what frames suit my face?", TODAY);
+    expect(f.calls.filter((c) => c.schemaName === "intent").map((c) => c.tier)).toEqual(["small"]);
+    expect(r.steps.some((s) => /short message/.test(s.detail))).toBe(true);
+  });
+
   it("drops values outside the allowed lists", () => {
     const v = validateAiIntent(aiIntent({ colors: ["black", "unicorn"], budgetRupees: 5, city: "Atlantis", deadline: "2020-01-01" }), TODAY);
     expect(v.intent.colors).toEqual(["black"]);

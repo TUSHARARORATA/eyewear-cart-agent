@@ -140,6 +140,9 @@
       <div id="checks"></div>
     </div>
     <div class="card">
+      <h2>Returns it would have prevented</h2>
+      <div id="impact" class="stats"><p class="muted">Loading...</p></div>
+      <p id="impactnote" class="muted"></p>
       <h2>Stress tests</h2>
       <p class="muted">The three live checks judges run. Each sends a real request.</p>
       <div class="chips">
@@ -222,7 +225,7 @@ function renderOptions(t) {
     <div class="opt">
       <img src="${esc(o.product.imageUrl)}" alt="${esc(o.product.name)}" loading="lazy">
       <div>
-        <strong>${esc(o.product.name)}</strong><br>
+        ${o.label ? `<span class="muted" style="font-weight:600">${i + 1}. ${esc(o.label)}</span><br>` : ""}<strong>${esc(o.product.name)}</strong><br>
         <span class="badge ${o.gate.decision}">${o.gate.decision === "approve" ? "passes every check" : o.gate.decision === "ask" ? "needs confirmation" : "blocked"}</span>
         <span>${rs(o.cart.total)}</span>${o.product.frameWidthMm ? ` <span class="muted">${o.product.frameWidthMm} mm wide</span>` : ""}
         ${o.style?.why ? `<div class="why">${esc(o.style.why)}</div>` : ""}
@@ -326,6 +329,17 @@ api("/api/customers").then((cs) => {
   }
 });
 $("#who").onchange = () => { $("#whonote").textContent = $("#who").selectedOptions[0].dataset.note ?? ""; face = null; $("#faceon").textContent = ""; $("#newchat").click(); };
+api("/api/impact").then((m) => {
+  if (!m) { $("#impact").innerHTML = `<p class="muted">Run scripts/returns_impact.py to measure this.</p>`; return; }
+  const pct = (x) => (x * 100).toFixed(x < 0.01 ? 2 : 1) + "%";
+  const f = m.fit, s = m.style;
+  $("#impact").innerHTML = [
+    [pct(f.shareOfSizeReturnsBlocked), `of "size doesn't fit" returns blocked by the fit check (${f.sizeReturnsOutsideWindow.toLocaleString("en-IN")} of ${f.sizeReturns.toLocaleString("en-IN")})`],
+    [pct(f.sizeReturnRateOutside) + " vs " + pct(f.sizeReturnRateInside), "size returns outside vs inside the face's fit window"],
+    [pct(s.didntSuitRateRareShapes) + " vs " + pct(s.didntSuitRateSuitingShapes), `"didn't suit me" returns on shapes that rarely suit that face vs shapes that do`],
+  ].map(([k, v]) => `<div class="card"><div class="num">${esc(k)}</div><div class="muted">${esc(v)}</div></div>`).join("");
+  $("#impactnote").textContent = `From Lenskart's Track 02 data: ${f.orders.toLocaleString("en-IN")} orders and their returns. Style was learned on orders before ${s.splitAt.slice(0, 10)} and measured on later orders only.`;
+});
 $("#runeval").onclick = () => runEval("practice");
 $("#runcap").onclick = () => runEval("captured");
 api("/api/info").then((i) => {

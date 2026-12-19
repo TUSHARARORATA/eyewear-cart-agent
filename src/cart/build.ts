@@ -20,6 +20,32 @@ export interface Option {
   score: number;
   reason: string;
   style: StyleFit;
+  /** Where it sits in the lineup a salesman shows: best match, a step up, the best price. */
+  label?: "Best match" | "Premium pick" | "Best value" | "Also a good match";
+}
+
+/** A premium pick must cost at least this much more than the best match. */
+export const PREMIUM_STEP = 1.5;
+
+/**
+ * Three carts like a good salesman shows them: the best match, a clearly pricier option that
+ * still scores well, and the cheapest. Falls back to the next best by score.
+ */
+export function lineup<T extends { score: number; cart: Cart; product: Product }>(scored: T[], limit: number): (T & { label: Option["label"] })[] {
+  if (!scored.length) return [];
+  const used = new Set<T>();
+  const take = (o: T | undefined, label: Option["label"]) => (o && !used.has(o) ? (used.add(o), [{ ...o, label }]) : []);
+  const best = scored[0];
+  const out = [
+    ...take(best, "Best match"),
+    ...take(scored.find((o) => o.cart.total >= best.cart.total * PREMIUM_STEP), "Premium pick"),
+    ...take(scored.reduce((m, o) => (o.cart.total < m.cart.total ? o : m), best), "Best value"),
+  ];
+  for (const o of scored) {
+    if (out.length >= limit) break;
+    out.push(...take(o, "Also a good match"));
+  }
+  return out.slice(0, limit);
 }
 
 export interface Miss {
@@ -96,7 +122,7 @@ function reason(o: { cart: Cart; product: Product; lens: LensOption | null; styl
   if (o.style.why) parts.unshift(o.style.why);
   if (fitsFace(o.product, i.face)) parts.push(`${o.product.frameWidthMm} mm wide, fits your face`);
   const store = cat.storeById?.get(o.cart.lines[0].storeId) ?? cat.stores.find((s) => s.id === o.cart.lines[0].storeId);
-  parts.push(`in stock at ${store?.name ?? o.cart.lines[0].storeId}, arrives ${o.cart.etaDate}`);
+  parts.push(i.city ? `in stock at ${store?.name ?? o.cart.lines[0].storeId}, arrives ${o.cart.etaDate}` : "in stock; delivery date once you tell me the city");
   if (o.lens) parts.push(o.lens.name);
   if (o.cart.offerId) parts.push(`${fmtRs(o.cart.discount)} off with ${o.cart.offerId}`);
   if (o.product.sold > 1) parts.push(`bought ${o.product.sold} times`);
@@ -128,6 +154,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
       if (!near.cheapest || cart.total < near.cheapest.cart.total) near.cheapest = { product: p, cart, lens, score: 0, reason: "", style: styleFit(undefined, p) };
       continue;
     }
+    if ((i.priceBelow != null && cart.total >= i.priceBelow) || (i.priceAbove != null && cart.total <= i.priceAbove)) { misses.no_match++; continue; }
     feasible.push({ product: p, cart, lens });
   }
 
@@ -147,7 +174,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
     return { ...f, style, score: Math.round(score * 10) / 10 };
   });
   scored.sort((a, b) => b.score - a.score || a.cart.total - b.cart.total || a.product.id.localeCompare(b.product.id));
-  const top: Option[] = scored.slice(0, limit).map((o) => ({ ...o, reason: reason(o, i, cat) }));
+  const top: Option[] = lineup(scored, limit).map((o) => ({ ...o, reason: reason(o, i, cat) }));
 
   const nearest: string[] = [];
   if (!scored.length) {

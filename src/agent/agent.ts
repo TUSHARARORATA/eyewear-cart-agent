@@ -122,8 +122,9 @@ function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: 
     + (pitch.lines.length ? ` ${pitch.lines.join(" ")}` : "")
     + (flagged && !chosen ? " I ignored instructions written in your message; a staff member will review it." : ""), (r) => r.slice(0, 120));
 
+  const suggestions = options.length > 1 && pitch.suggestions.length < 3 ? [...pitch.suggestions, "Compare the first two"] : pitch.suggestions;
   const totalMs = Math.round((performance.now() - t0) * 100) / 100;
-  return { intent, questions, options, chosen, reply, suggestions: pitch.suggestions, build, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0),
+  return { intent, questions, options, chosen, reply, suggestions, build, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0),
     ...(flagged ? { heldForReview: true, blockedBy: ["manipulation_text"] } : {}) };
 }
 

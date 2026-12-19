@@ -70,7 +70,7 @@ export function setting(name: string): string | null {
 export const apiKey = (): string | null => setting("OPENAI_API_KEY");
 
 /** Budgets per turn, so a bad day cannot run up a bill. */
-export const BUDGET = { timeoutMs: 6000, maxCallsPerTurn: 3, maxPaisePerTurn: 50 };
+export const BUDGET = { timeoutMs: 6000, maxCallsPerTurn: 3, maxPaisePerTurn: 100 };
 
 export class OpenAiClient implements LlmClient {
   private cache = new Map<string, LlmResponse>();

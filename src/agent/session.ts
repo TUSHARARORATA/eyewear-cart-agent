@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { Catalog, Face, GateResult, Intent } from "../types.js";
+import { Catalog, Face, GateResult, Intent, fmtRs } from "../types.js";
+import { parseIntent } from "../intent/parse.js";
+import { compareReply, pickReply, refineOf } from "./refine.js";
 import { Turn, runTurn, runTurnAI } from "./agent.js";
 import { LlmClient } from "../ai/llm.js";
 import { Customer } from "../data/customers.js";
@@ -40,7 +42,33 @@ export function session(id?: string): Session {
 
 export async function chat(cat: Catalog, client: LlmClient | null, sessionId: string | undefined, message: string, today: string, customer?: Customer, face?: Face): Promise<Turn & { sessionId: string }> {
   const s = session(sessionId);
+  const last = s.turns.at(-1);
+  const said = parseIntent(message, today);
+  const r = last?.options.length && s.intent && said.manipulation.length === 0 ? refineOf(message) : null;
+  if (last && (r === "compare" || r === "pick")) {
+    const hasCity = !!last.intent.city;
+    const reply = r === "compare" ? compareReply(last.options, hasCity) : pickReply(last.options, hasCity);
+    const step = { step: `stylist: ${r} (code)`, ms: 0, costPaise: 0, detail: reply.slice(0, 120) };
+    const t: Turn = { ...last, reply, suggestions: r === "compare" ? ["Which one would you pick for me?"] : [], trace: [step], totalMs: 0, costPaise: 0 };
+    s.turns.push(t);
+    return { ...t, sessionId: s.id };
+  }
+  const priced = (r === "cheaper" || r === "premium") && last?.chosen && s.intent ? last.chosen : null;
+  if (s.intent && said.budget != null) s.intent = { ...s.intent, priceBelow: undefined, priceAbove: undefined };
+  if (priced && s.intent) {
+    const total = priced.cart.total;
+    s.intent = { ...s.intent, kind: s.intent.kind ?? priced.product.kind, priceBelow: r === "cheaper" ? total : undefined, priceAbove: r === "premium" ? total : undefined };
+  }
   const t = client ? await runTurnAI(cat, client, message, today, s.intent, customer, face) : runTurn(cat, message, today, s.intent, customer, face);
+  if (priced && last && !t.options.length) {
+    const reply = r === "cheaper"
+      ? `${fmtRs(priced.cart.total)} is already the lowest price I can find for this look. These are still your best options; tell me a colour or shape to see others.`
+      : `Nothing pricier than ${fmtRs(priced.cart.total)} matches all your rules right now. These are still your best options; try a different colour or shape.`;
+    const keep: Turn = { ...last, reply, suggestions: ["Compare the first two"], trace: [{ step: `stylist: ${r} than ${fmtRs(priced.cart.total)} (code)`, ms: 0, costPaise: 0, detail: "nothing in that price window; kept the carts on screen" }, ...t.trace], totalMs: t.totalMs, costPaise: t.costPaise };
+    s.turns.push(keep);
+    return { ...keep, sessionId: s.id };
+  }
+  if (priced) t.trace.unshift({ step: `stylist: ${r} than ${fmtRs(priced.cart.total)} (code)`, ms: 0, costPaise: 0, detail: "price window set from the cart on screen" });
   s.intent = t.intent;
   s.turns.push(t);
   return { ...t, sessionId: s.id };

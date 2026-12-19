@@ -121,6 +121,9 @@ export interface Intent {
   needsPowerLens: boolean;
   wantedCode: string | null; // a coupon the shopper typed
   face?: Face;
+  /** Price window from "something cheaper" / "more premium" follow-ups. A preference, not the shopper's budget. */
+  priceBelow?: Paise;
+  priceAbove?: Paise;
   manipulation: string[]; // trick phrases found
   raw: string;
 }
