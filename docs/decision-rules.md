@@ -39,12 +39,12 @@ A person can accept a concern in the optician screen. A person can never approve
 | prices | `prices_match` (pass), `price_mismatch`, `lens_not_in_catalog`, `total_mismatch` (violation) |
 | budget | `within_budget` (pass), `over_budget` (violation), `no_budget` (n/a) |
 | stock | `in_stock` (pass), `out_of_stock` (violation) |
-| delivery | `on_time` (pass), `city_missing` (unknown), `wrong_city`, `route_not_served`, `eta_mismatch`, `late_delivery` (violation) |
+| delivery | `on_time` (pass), `city_missing` (unknown), `city_not_served`, `wrong_city`, `route_not_served`, `eta_mismatch`, `late_delivery` (violation) |
 | matches | `item_matches_request` (pass), `wrong_color`, `wrong_shape`, `wrong_frame_type`, `wrong_kind`, `wrong_gender` (violation) |
 | size | `size_fits` (pass), `size_unknown` (unknown), `wrong_size` (violation), `no_size` (n/a) |
 | fit | `fits_face` (pass), frame width unknown (unknown), `wrong_size` (violation: frame width outside face width ± 5 mm), no face width (n/a) |
 | lens | `lens_ok` (pass), `rx_missing` (unknown), `lens_missing`, `addon_missing`, `lens_cannot_make_rx` (violation), `unrequested_lens_cost` (concern) |
-| rx | `rx_valid` (pass), `rx_axis_missing`, `rx_axis_invalid`, `pd_implausible` (unknown), `rx_out_of_range` (violation), `rx_eyes_differ`, `rx_plus_cyl`, `rx_old` (concern) |
+| rx | `rx_valid` (pass), `rx_axis_missing`, `rx_axis_invalid`, `rx_conflict` (two powers in one message, or AI and rules disagree), `pd_implausible` (unknown), `rx_out_of_range` (violation), `rx_eyes_differ`, `rx_plus_cyl`, `rx_old` (concern) |
 | offer | `offer_valid` (pass), `discount_without_offer`, `offer_invalid` (violation), `no_offer` (n/a) |
 | ship_from | `known_stores` (pass), `unknown_store` (violation) |
 | payment | `cod_only` (pass), `payment_not_allowed` (violation) |

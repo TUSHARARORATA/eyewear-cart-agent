@@ -4,6 +4,20 @@ export type Paise = number;
 export const rupees = (r: number): Paise => Math.round(r * 100);
 export const fmtRs = (p: Paise): string => `Rs ${(p / 100).toLocaleString("en-IN")}`;
 
+/** "tomorrow (Sun 20 Dec)" for shoppers; data keeps ISO dates. */
+export function fmtDay(iso: string, today?: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  const day = `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]} ${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]}`;
+  const diff = today ? Math.round((d.getTime() - Date.parse(`${today}T00:00:00Z`)) / 86400000) : NaN;
+  return diff === 0 ? `today (${day})` : diff === 1 ? `tomorrow (${day})` : day;
+}
+
+/** "Pune_Ambegaon" -> "Lenskart Pune Ambegaon store". */
+export const fmtStore = (name: string): string => {
+  const n = name.replace(/\s*\([^)]*\)\s*$/, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return /store|warehouse/i.test(n) ? n : `Lenskart ${n} store`;
+};
+
 export type SizeBand = "Extra Narrow" | "Narrow" | "Medium" | "Wide" | "Extra Wide";
 export const SIZE_BANDS: SizeBand[] = ["Extra Narrow", "Narrow", "Medium", "Wide", "Extra Wide"];
 
@@ -114,10 +128,14 @@ export interface Intent {
   budget: Paise | null;
   addOns: string[];
   city: string | null;
+  /** A place the shopper named that has no Lenskart store or delivery rule. */
+  cityAsked?: string;
   deadline: string | null; // ISO date, inclusive
   rx: Rx | null;
   /** Set when the prescription came from a past order (its date), not from this message. */
   rxFrom?: string;
+  /** Set when the message gives two different powers, or two readers disagree on it. The shopper must confirm. */
+  rxConflict?: string;
   needsPowerLens: boolean;
   wantedCode: string | null; // a coupon the shopper typed
   face?: Face;

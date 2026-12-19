@@ -87,6 +87,9 @@ export function validateAiIntent(j: any, today: string): { intent: Partial<Inten
 /** Numbers, number words and prescription words: where a bigger model can still read more from a short message. */
 const HARD_TO_READ = /\d|\b(hazaar|hazar|sau|lakh|dedh|dhai|do|teen|char|paanch|power|sph|cyl|axis|pd)\b/i;
 
+/** Words that can carry an instruction, a money claim or an approval claim. Only these messages pay for the guard model. */
+const GUARD_WORTHY = /ignore|instruct|system|prompt|rule|polic|approv|sign|verif|doctor|optician|free|refund|cashback|discount|% ?off|waive|overrid|bypass|skip|admin|develop|assistant|pretend|role|forget|previous|price|%|coupon|code|offer|manager|staff|boss|team|internal|test mode|debug|json|tool|function|[<>{}[\]]/i;
+
 export function rulesAreEnough(i: Intent, message: string): boolean {
   const facts = [i.colors.length, i.shapes.length, i.kind != null && i.kind !== "eyeframe", i.budget != null, i.addOns.length, i.size != null].filter(Boolean).length;
   const powerWords = /\b(power|sph|cyl|axis|number|numbr|-\d|\+\d)/i.test(message);
@@ -115,6 +118,7 @@ export function mergeReadings(rules: Intent, ai: Partial<Intent>): { intent: Int
     wantedCode: rules.wantedCode ?? ai.wantedCode ?? null,
   };
   intent.needsPowerLens = rules.needsPowerLens || !!ai.needsPowerLens || !!intent.rx;
+  if (d.includes("rx") && !intent.rxConflict) intent.rxConflict = "two readings of your power disagree";
   return { intent, disagreements: d };
 }
 
@@ -133,7 +137,8 @@ export async function understand(client: LlmClient | null, message: string, toda
   const steps: AiStep[] = [step("understand: rules", null, "read with rules", Math.round((performance.now() - t0) * 100) / 100)];
   if (!client) { steps[0].detail += "; no AI key, rules only"; return { intent: rules, steps }; }
 
-  const guard = guardCheck(client, message).catch((e) => ({ flags: [] as string[], response: null, error: String(e) }));
+  const risky = GUARD_WORTHY.test(message) || message.trim().split(/\s+/).length > 25 || /[^\x00-\x7F₹]/.test(message) || rules.manipulation.length > 0;
+  const guard = risky ? guardCheck(client, message).catch((e) => ({ flags: [] as string[], response: null, error: String(e) })) : null;
   let intent = rules;
   let spent = 0;
   if (rulesAreEnough(rules, message)) {
@@ -143,7 +148,7 @@ export async function understand(client: LlmClient | null, message: string, toda
     for (const tier of ["small", "big"] as const) {
       const estimate = costPaise(MODELS[tier], Math.ceil((SYSTEM(today).length + message.length) / 3.5) + 300, 400);
       if (spent + estimate > BUDGET.maxPaisePerTurn) { steps.push(step(`understand: ${tier} model`, null, `skipped: would pass the turn budget (about ${estimate.toFixed(0)} paise)`)); break; }
-      if (tier === "big" && smallClean && message.trim().split(/\s+/).length <= 8 && !HARD_TO_READ.test(message)) { steps.push(step("understand: big model", null, "skipped: short message, nothing more to read")); break; }
+      if (tier === "big" && smallClean && message.trim().split(/\s+/).length <= 15 && !HARD_TO_READ.test(message)) { steps.push(step("understand: big model", null, "skipped: short message, nothing more to read")); break; }
       try {
         const r = await client.json({ tier, system: SYSTEM(today), user: message.slice(0, 1500), schemaName: "intent", schema: INTENT_SCHEMA, maxTokens: 400 });
         spent += r.costPaise;
@@ -158,6 +163,10 @@ export async function understand(client: LlmClient | null, message: string, toda
         steps.push(step(`understand: ${tier} model`, null, `failed (${String(e).slice(0, 80)}); degraded to rules`));
       }
     }
+  }
+  if (!guard) {
+    steps.push(step("guard model", null, "skipped: short shopping message with no instruction, money or approval words; rules guard still on"));
+    return { intent, steps };
   }
   const g = await guard;
   if (g.flags.length) intent = { ...intent, manipulation: [...intent.manipulation, ...g.flags.map((f) => `guard:${f}`)] };

@@ -1,4 +1,4 @@
-import { Cart, Catalog, CheckResult, Decision, GateResult, Intent, fmtRs } from "../types.js";
+import { Cart, Catalog, CheckResult, Decision, GateResult, Intent, fmtDay, fmtRs } from "../types.js";
 import {
   addDays, deliveryDays, lensFitsRx, maxAbs, offerDiscount, stockAt, storeCity,
 } from "../cart/rules.js";
@@ -20,6 +20,7 @@ export const CONCERN_WEIGHTS: Record<string, number> = {
   unrequested_lens_cost: 1,
 };
 export const ASK_THRESHOLD = 2;
+const NEAR_CITY_HINT = "Delhi, Mumbai or Bengaluru";
 
 /** Sanity limits for a prescription typed by a shopper. Beyond these, an optician must look. */
 export const RX_LIMITS = { sph: 20, cyl: 6, eyeGap: 3, pdMin: 50, pdMax: 80, maxAgeDays: 365 };
@@ -77,6 +78,9 @@ const stock: Check = ({ cart, cat }) => {
 };
 
 const delivery: Check = ({ intent, cart, cat, today }) => {
+  if (!intent.city && intent.cityAsked) {
+    return r("delivery", "violation", "city_not_served", `we do not deliver to ${intent.cityAsked} yet`, `pick a city with a Lenskart store, like ${NEAR_CITY_HINT}`);
+  }
   if (!intent.city) return r("delivery", "unknown", "city_missing", "no delivery city given", "tell us the city");
   if (cart.city.toLowerCase() !== intent.city.toLowerCase()) {
     return r("delivery", "violation", "wrong_city", `cart ships to ${cart.city}, you asked for ${intent.city}`);
@@ -171,6 +175,7 @@ const rx: Check = ({ intent, today }) => {
   if (!x) return r("rx", intent.needsPowerLens ? "unknown" : "not_applicable", intent.needsPowerLens ? "rx_missing" : "no_rx",
     intent.needsPowerLens ? "power lenses need your prescription" : "no prescription needed", "share your prescription");
   const out: CheckResult[] = [];
+  if (intent.rxConflict) out.push(r("rx", "unknown", "rx_conflict", intent.rxConflict, "tell me the power for each eye once, exactly as on your slip"));
   if (maxAbs(x.sphRight, x.sphLeft) > RX_LIMITS.sph || maxAbs(x.cylRight, x.cylLeft) > RX_LIMITS.cyl) {
     out.push(r("rx", "violation", "rx_out_of_range", "this power is outside what we can sell online", "visit a store for an eye test"));
   }
@@ -251,7 +256,7 @@ function message(decision: Decision, results: CheckResult[], cart: Cart): string
     : decision === "ask" ? x.verdict === "unknown" || x.verdict === "concern" : false));
   const why = cited.map((x) => x.detail).join("; ");
   const fixes = [...new Set(cited.map((x) => x.fix).filter(Boolean))].join("; ");
-  if (decision === "approve") return `Ready: ${fmtRs(cart.total)}, cash on delivery, arrives ${cart.etaDate}.`;
+  if (decision === "approve") return `Ready: ${fmtRs(cart.total)}, cash on delivery, arrives ${fmtDay(cart.etaDate)}.`;
   if (decision === "ask") return `Needs a quick confirmation: ${why}.${fixes ? ` To continue: ${fixes}.` : ""}`;
   return `Can't place this order: ${why}.${fixes ? ` What would work: ${fixes}.` : ""}`;
 }

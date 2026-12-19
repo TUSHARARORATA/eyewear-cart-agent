@@ -44,7 +44,9 @@ export interface Turn {
 /** At most two questions, only for facts that decide whether a cart can exist. */
 export function questionsFor(i: Intent): Question[] {
   const q: Question[] = [];
-  if (!i.city) q.push({ field: "city", text: "Which city should we deliver to?", options: ["Pune", "Mumbai", "Bengaluru", "Delhi"] });
+  if (!i.city) {
+    q.push({ field: "city", text: i.cityAsked ? `Sorry, we do not deliver to ${i.cityAsked} yet. Which city with a Lenskart store should we deliver to?` : "Which city should we deliver to?", options: ["Pune", "Mumbai", "Bengaluru", "Delhi"] });
+  }
   if (i.needsPowerLens && !i.rx) {
     q.push({ field: "rx", text: "What is your power? For example: right -2.00 -0.50 x 90, left -1.75", options: ["Zero power", "I'll type it"] });
   }

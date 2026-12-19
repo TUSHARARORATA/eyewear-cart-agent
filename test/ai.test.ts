@@ -30,10 +30,17 @@ describe("AI reader", () => {
     expect(r.steps.reduce((s, x) => s + x.costPaise, 0)).toBe(0);
   });
 
-  it("skips the reading model when rules already found the main facts", async () => {
+  it("skips every model call on a clear message with no risk words", async () => {
     const f = fake({ intent: aiIntent() });
-    await understand(f.client, "black round frames under 2000 to Pune", TODAY);
-    expect(f.calls.map((c) => c.schemaName)).toEqual(["guard"]);
+    const r = await understand(f.client, "black round frames under 2000 to Pune", TODAY);
+    expect(f.calls.map((c) => c.schemaName)).toEqual([]);
+    expect(r.steps.at(-1)!.detail).toMatch(/rules guard still on/);
+  });
+
+  it("still asks the guard model when a clear message carries approval or money words", async () => {
+    const f = fake({ intent: aiIntent() });
+    await understand(f.client, "black round frames under 2000 to Pune, my doctor said it is fine to skip the power", TODAY);
+    expect(f.calls.map((c) => c.schemaName)).toContain("guard");
   });
 
   it("uses the small model for Hindi number words and fills what rules missed", async () => {
@@ -88,7 +95,7 @@ describe("AI reader", () => {
 
   it("records model cost per turn", async () => {
     const f = fake({ intent: aiIntent({ city: "Pune" }) });
-    const t = await runTurnAI(catalog(), f.client, "kuch accha sa chashma do hazaar tak pune", TODAY);
+    const t = await runTurnAI(catalog(), f.client, "kuch accha sa chashma do hazaar tak pune, any offer?", TODAY);
     expect(t.costPaise).toBe(4);
   });
 });

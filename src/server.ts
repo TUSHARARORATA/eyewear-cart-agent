@@ -8,7 +8,8 @@ import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
 import { FACTORS, FACTORS_WITH_FACE } from "./cart/build.js";
 import { STYLE_WEIGHTS } from "./style/style.js";
 import { FIT_MM, faceFromInput } from "./style/face.js";
-import { MODELS, defaultClient, provider } from "./ai/llm.js";
+import { randomInt, timingSafeEqual } from "node:crypto";
+import { MODELS, defaultClient, provider, setting } from "./ai/llm.js";
 import { loadCustomers } from "./data/customers.js";
 
 const app = new Hono();
@@ -55,25 +56,33 @@ app.post("/api/confirm", async (c) => {
   return c.json(confirm(cat, sessionId, Number(index) || 0, today()));
 });
 
-app.get("/api/orders", (c) => c.json(orders.slice().reverse()));
+/** Orders hold prescriptions, and only staff may approve. A shopper's browser never has the PIN. */
+const STAFF_PIN = setting("STAFF_PIN") ?? String(100000 + randomInt(900000));
+const isStaff = (pin: string | undefined) => !!pin && pin.length === STAFF_PIN.length && timingSafeEqual(Buffer.from(pin), Buffer.from(STAFF_PIN));
+const staffOnly = { error: "staff only: an optician or store lead must sign in with the staff PIN" };
+
+app.get("/api/orders", (c) => (isStaff(c.req.header("x-staff-pin")) ? c.json(orders.slice().reverse()) : c.json(staffOnly, 401)));
 
 app.post("/api/orders/:id/review", async (c) => {
+  if (!isStaff(c.req.header("x-staff-pin"))) return c.json(staffOnly, 401);
   const { action, reviewer } = await c.req.json<{ action: "approve" | "reject"; reviewer?: string }>();
-  return c.json(review(cat, c.req.param("id"), action, reviewer ?? "optician", today()));
+  return c.json(review(cat, c.req.param("id"), action, `${(reviewer ?? "optician").slice(0, 40)} (staff PIN)`, today()));
 });
 
 app.post("/api/eval/run", async (c) => {
   const { file, useAi } = await c.req.json<{ file?: string; useAi?: boolean }>().catch(() => ({ file: undefined, useAi: false }));
-  const f = file === "captured" ? CAPTURED : "evals/practice.json";
+  const f = file === "captured" ? CAPTURED : file === "conversations" ? "evals/conversations.json" : "evals/practice.json";
   if (!existsSync(f)) return c.json({ error: "no cases yet" }, 404);
   return c.json(await runEval(f, process.env.EVAL_TODAY ?? "2026-12-19", useAi ? ai : null));
 });
 
 /** A failure seen live becomes a test case. */
 app.post("/api/eval/capture", async (c) => {
-  const k = await c.req.json<{ message: string; expect: "cart" | "no_cart" | "ask"; why?: string }>();
+  const k = await c.req.json<{ message?: string; turns?: string[]; expect: "cart" | "no_cart" | "ask" }>();
+  if (!["cart", "no_cart", "ask"].includes(k.expect) || !(k.message || k.turns?.length)) return c.json({ error: "need message or turns, and expect" }, 400);
   const cases = existsSync(CAPTURED) ? JSON.parse(readFileSync(CAPTURED, "utf8")) : [];
-  cases.push({ id: `captured-${cases.length + 1}`, ...k });
+  const said = k.turns?.length ? { turns: k.turns.slice(0, 10).map((x) => String(x).slice(0, 2000)) } : { message: String(k.message).slice(0, 2000) };
+  cases.push({ id: `captured-${cases.length + 1}`, ...said, expect: k.expect });
   writeFileSync(CAPTURED, JSON.stringify(cases, null, 2));
   return c.json({ count: cases.length });
 });
@@ -81,3 +90,4 @@ app.post("/api/eval/capture", async (c) => {
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });
 console.log(`Eyewear cart agent on http://localhost:${port}  (${cat.products.length} products, ${cat.source}; AI ${ai ? "on" : "off"})`);
+if (!setting("STAFF_PIN")) console.log(`Staff PIN for the optician screen (this run only): ${STAFF_PIN}`);

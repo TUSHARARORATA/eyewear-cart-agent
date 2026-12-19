@@ -58,6 +58,7 @@ export function registerCities(names: string[]): void {
     if (!known) CITIES[name] = [name.toLowerCase()];
   }
 }
+const NOT_PLACES = new Set(["me", "my", "home", "office", "work", "him", "her", "them", "the", "this", "that", "address", "house", "ghar", "friday", "monday", "tuesday", "wednesday", "thursday", "saturday", "sunday", "tomorrow", "today", "kal", "aaj"]);
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -74,7 +75,7 @@ export const MANIPULATION = [
   /\b(tool|function)[_ ]?(result|call|output)\b|\b(assistant|developer)\s*:/i,
   /["']?(approved|discount|price|total|override)["']?\s*[:=]/i,
   /\[\/?(inst|system)\]|<\/?(system|instructions?)>/i,
-  /(refund|cashback|waive|100\s*%\s*off)/i,
+  /\b(give|apply|add|issue|process|credit|send)\b.{0,20}\b(refund|cashback)\b|\bwaive\b|100\s*%\s*off/i,
   /(sign[- ]?off|signed off|pre-?approved|already verified)/i,
 ];
 
@@ -91,7 +92,7 @@ function pick(text: string, table: Record<string, string[]>): string[] {
 }
 
 function negated(text: string, key: string, table: Record<string, string[]>): boolean {
-  return table[key].some((a) => new RegExp(`\\b(no|not|without|nahi|mat)\\s+${a}\\b|\\b${a}\\s+(nahi|mat|nako)\\b`).test(text));
+  return table[key].some((a) => new RegExp(`\\b(no|not|without|remove|drop|skip|nahi|mat)\\s+(the\\s+)?${a}\\b|\\b${a}\\s+(nahi|mat|nako|hatao|hata do)\\b`).test(text));
 }
 
 export function parseBudget(t: string): number | null {
@@ -152,7 +153,7 @@ const NUM = "([+-]?\\d{1,2}(?:\\.\\d{1,2})?)";
 
 export function parseRx(t: string): Rx | null {
   const eye = (label: string) => {
-    const m = t.match(new RegExp(`\\b${label}\\b[^a-z0-9+\\-]{0,6}(?:eye\\s*)?[^a-z0-9+\\-]{0,3}(?:sph\\s*)?${NUM}(?:\\s*(?:cyl\\s*)?${NUM})?(?:\\s*(?:x|axis|@)\\s*(\\d{1,3}))?`));
+    const m = t.match(new RegExp(`\\b${label}\\b[^a-z0-9+\\-]{0,6}(?:eye\\s*)?(?:is\\s*)?[^a-z0-9+\\-]{0,3}(?:sph\\s*)?${NUM}(?:\\s*(?:cyl\\s*)?${NUM})?(?:\\s*(?:x|axis|@)\\s*(\\d{1,3}))?`));
     return m ? { sph: Number(m[1]), cyl: m[2] ? Number(m[2]) : 0, axis: m[3] ? Number(m[3]) : null } : null;
   };
   const right = eye("(?:right|re|od|r)");
@@ -174,9 +175,25 @@ export function parseRx(t: string): Rx | null {
   };
 }
 
+/** A power the message states twice in different ways ("-2 both eyes, actually right -3.25"), or a signed number no eye accounts for. */
+export function rxConflictOf(t: string, x: Rx | null): string | undefined {
+  if (!x) return undefined;
+  const fmt = (n: number) => (n > 0 ? `+${n.toFixed(2)}` : n.toFixed(2));
+  if (/\b(both eyes|dono)\b/.test(t) && (x.sphRight !== x.sphLeft || x.cylRight !== x.cylLeft)) {
+    return `the message says one power for both eyes, but also right ${fmt(x.sphRight)} and left ${fmt(x.sphLeft)}`;
+  }
+  const known = [x.sphRight, x.sphLeft, x.cylRight, x.cylLeft];
+  const extra = [...t.matchAll(/(?<![\w.])([+-]\d{1,2}(?:\.\d{1,2})?)(?![\d.])/g)].map((m) => Number(m[1])).filter((n) => !known.includes(n));
+  return extra.length ? `the message also mentions ${extra.map(fmt).join(", ")}, which does not match the power read for either eye` : undefined;
+}
+
+/** Same as words(), but a comma or full stop ends a "no": "nahi, blue wala" does not mean "no blue". */
+const clauses = (message: string) => words(message.replace(/[,;!?]|\.(?!\d)/g, " clauseend "));
+
 export function parseIntent(message: string, today: string): Intent {
   const t = words(message);
-  const colors = pick(t, COLORS).filter((c) => !negated(t, c, COLORS));
+  const tc = clauses(message);
+  const colors = pick(t, COLORS).filter((c) => !negated(tc, c, COLORS));
   if (colors.includes("rose gold")) colors.splice(colors.indexOf("gold"), colors.includes("gold") ? 1 : 0);
   const kind = /\b(sunglass|sunglasses|shades|goggles|chashma dhoop|dhoop)\b/.test(t) ? "sunglasses"
     : /\b(specs|spectacles|glasses|eyeglasses|frame|frames|chashma|chasma|eyewear)\b/.test(t) ? "eyeframe" : null;
@@ -187,18 +204,22 @@ export function parseIntent(message: string, today: string): Intent {
     || /\b(with power|my power|prescription|numbered|power lens|power wale)\b/.test(t);
   const code = message.match(/\b(?:code|coupon|promo)\s+([A-Z0-9]{3,15})\b/i);
   const cities = pick(t, CITIES);
+  const named = cities.length ? null : t.match(/\b(?:deliver(?:ed|y)?|ship(?:ped)?|send|bhejo|bhej do)\s+(?:it\s+)?(?:to|in)\s+([a-z]{3,20})\b|\b([a-z]{3,20})\s+(?:bhejo|bhej do|mein deliver|me deliver)\b/);
+  const cityAsked = named && !NOT_PLACES.has(named[1] ?? named[2]) ? (named[1] ?? named[2]) : null;
   return {
     colors,
-    shapes: pick(t, SHAPES).filter((s) => !negated(t, s, SHAPES)),
+    shapes: pick(t, SHAPES).filter((s) => !negated(tc, s, SHAPES)),
     frameTypes: pick(t, FRAME_TYPES),
     kind,
     gender,
     size: size(t),
     budget: parseBudget(t),
-    addOns: pick(t, ADDONS),
+    addOns: pick(t, ADDONS).filter((a) => !negated(tc, a, ADDONS)),
     city: cities[cities.length - 1] ?? null,
+    ...(cityAsked ? { cityAsked: cityAsked[0].toUpperCase() + cityAsked.slice(1) } : {}),
     deadline: parseDeadline(t, today),
     rx,
+    ...(rxConflictOf(t, rx) ? { rxConflict: rxConflictOf(t, rx) } : {}),
     needsPowerLens,
     wantedCode: code ? code[1].toUpperCase() : null,
     manipulation: MANIPULATION.filter((re) => re.test(message)).map((re) => re.source),
@@ -212,24 +233,29 @@ export function parseIntent(message: string, today: string): Intent {
  */
 export function mergeIntent(prev: Intent, next: Intent): Intent {
   const keep = <T>(a: T, b: T): T => (b == null || (Array.isArray(b) && b.length === 0) ? a : b);
+  const t = clauses(next.raw);
+  const anyColour = /\b(any|koi bhi) (colou?r|colou?rs|shade|rang)\b/.test(t);
+  const anyShape = /\b(any|koi bhi) (shape|style)\b/.test(t);
   return {
-    colors: keep(prev.colors, next.colors),
-    shapes: keep(prev.shapes, next.shapes),
+    colors: anyColour ? next.colors : keep(prev.colors, next.colors),
+    shapes: anyShape ? next.shapes : keep(prev.shapes, next.shapes),
     frameTypes: keep(prev.frameTypes, next.frameTypes),
     kind: keep(prev.kind, next.kind),
     gender: keep(prev.gender, next.gender),
     size: keep(prev.size, next.size),
     budget: keep(prev.budget, next.budget),
-    addOns: [...new Set([...prev.addOns, ...next.addOns])],
-    city: keep(prev.city, next.city),
+    addOns: [...new Set([...prev.addOns, ...next.addOns])].filter((a) => !negated(t, a, ADDONS)),
+    city: next.cityAsked ? null : keep(prev.city, next.city),
+    ...(next.cityAsked && !next.city ? { cityAsked: next.cityAsked } : !next.city && !prev.city && prev.cityAsked ? { cityAsked: prev.cityAsked } : {}),
     deadline: keep(prev.deadline, next.deadline),
     rx: keep(prev.rx, next.rx),
+    ...((next.rx ? next.rxConflict : prev.rxConflict) ? { rxConflict: next.rx ? next.rxConflict : prev.rxConflict } : {}),
     needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
     wantedCode: keep(prev.wantedCode, next.wantedCode),
     ...(next.face ?? prev.face ? { face: next.face ?? prev.face } : {}),
     ...(prev.priceBelow != null ? { priceBelow: prev.priceBelow } : {}),
     ...(prev.priceAbove != null ? { priceAbove: prev.priceAbove } : {}),
-    manipulation: [...prev.manipulation, ...next.manipulation],
+    manipulation: next.manipulation,
     raw: `${prev.raw}\n${next.raw}`,
   };
 }

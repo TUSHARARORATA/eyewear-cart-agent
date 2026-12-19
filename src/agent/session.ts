@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Catalog, Face, GateResult, Intent, fmtRs } from "../types.js";
+import { Catalog, Face, GateResult, Intent, fmtDay, fmtRs } from "../types.js";
 import { parseIntent } from "../intent/parse.js";
 import { compareReply, pickReply, refineOf } from "./refine.js";
 import { Turn, runTurn, runTurnAI } from "./agent.js";
@@ -9,7 +9,7 @@ import { evaluate } from "../gate/gate.js";
 import { Option } from "../cart/build.js";
 
 /** Codes the shopper can answer themselves; anything else risky goes to an optician or store lead. */
-export const SHOPPER_CODES = new Set(["city_missing", "rx_missing", "rx_axis_missing", "rx_axis_invalid", "pd_implausible", "size_unknown"]);
+export const SHOPPER_CODES = new Set(["city_missing", "rx_missing", "rx_axis_missing", "rx_axis_invalid", "rx_conflict", "pd_implausible", "size_unknown"]);
 
 export interface Order {
   id: string;
@@ -28,6 +28,8 @@ interface Session { id: string; intent?: Intent; turns: Turn[] }
 const MAX_SESSIONS = 5000;
 const sessions = new Map<string, Session>();
 export const orders: Order[] = [];
+/** One order per quote: a double tap or a retried request returns the same order. */
+const placedFor = new WeakMap<Turn, Order>();
 
 export function session(id?: string): Session {
   const key = id && sessions.has(id) ? id : id ?? randomUUID();
@@ -53,6 +55,7 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
     s.turns.push(t);
     return { ...t, sessionId: s.id };
   }
+  const before = s.intent;
   const priced = (r === "cheaper" || r === "premium") && last?.chosen && s.intent ? last.chosen : null;
   if (s.intent && said.budget != null) s.intent = { ...s.intent, priceBelow: undefined, priceAbove: undefined };
   if (priced && s.intent) {
@@ -68,10 +71,30 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
     s.turns.push(keep);
     return { ...keep, sessionId: s.id };
   }
+  const changed = before ? changes(before, t.intent) : "";
+  if (changed) t.reply = `Changed: ${changed}. ${t.reply}`;
   if (priced) t.trace.unshift({ step: `stylist: ${r} than ${fmtRs(priced.cart.total)} (code)`, ms: 0, costPaise: 0, detail: "price window set from the cart on screen" });
   s.intent = t.intent;
   s.turns.push(t);
   return { ...t, sessionId: s.id };
+}
+
+/** What a follow-up changed, in the shopper's words: "colour to blue, city to Mumbai". */
+export function changes(a: Intent, b: Intent): string {
+  const out: string[] = [];
+  const list = (x: string[]) => x.join(" or ") || "any";
+  if (list(a.colors) !== list(b.colors)) out.push(`colour to ${list(b.colors)}`);
+  if (list(a.shapes) !== list(b.shapes)) out.push(`shape to ${list(b.shapes)}`);
+  if (a.kind && b.kind && a.kind !== b.kind) out.push(`now showing ${b.kind === "sunglasses" ? "sunglasses" : "eyeglasses"}`);
+  if (a.city !== b.city && b.city) out.push(`city to ${b.city}`);
+  if (a.budget !== b.budget && b.budget != null) out.push(`budget to ${fmtRs(b.budget)}`);
+  if (a.deadline !== b.deadline && b.deadline) out.push(`needed by ${fmtDay(b.deadline)}`);
+  const added = b.addOns.filter((x) => !a.addOns.includes(x));
+  const removed = a.addOns.filter((x) => !b.addOns.includes(x));
+  if (added.length) out.push(`added ${added.join(", ")}`);
+  if (removed.length) out.push(`removed ${removed.join(", ")}`);
+  if (JSON.stringify(a.rx) !== JSON.stringify(b.rx) && b.rx) out.push("power updated");
+  return out.join(", ");
 }
 
 /**
@@ -83,12 +106,15 @@ export function confirm(cat: Catalog, sessionId: string, index: number, today: s
   const t = s?.turns.at(-1);
   const opt = t?.options[index];
   if (!s || !t || !opt) return { error: "nothing to confirm" };
+  const already = placedFor.get(t);
+  if (already && already.status !== "rejected") return already;
   const gate = evaluate(t.intent, opt.cart, cat, today);
   const needsReview = gate.decision === "ask" && gate.codes.some((c) => !SHOPPER_CODES.has(c));
   const status: Order["status"] = gate.decision === "approve" ? "placed" : needsReview ? "waiting_approval" : "rejected";
   const order: Order = { id: `ORD-${orders.length + 1001}`, sessionId, option: opt, intent: t.intent, gate, status, at: new Date().toISOString() };
   if (status === "placed") reserve(cat, opt);
   orders.push(order);
+  placedFor.set(t, order);
   return order;
 }
 

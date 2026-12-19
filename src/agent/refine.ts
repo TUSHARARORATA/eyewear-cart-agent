@@ -1,4 +1,4 @@
-import { fmtRs } from "../types.js";
+import { fmtDay, fmtRs } from "../types.js";
 import type { Turn } from "./agent.js";
 
 /** Follow-ups a shopper makes about carts already shown. Detected by rules, English and Hinglish. */
@@ -18,7 +18,7 @@ export function refineOf(message: string): Refine | null {
 
 type Shown = Turn["options"][number];
 
-const arrives = (o: Shown, hasCity: boolean) => (hasCity ? `arrives ${o.cart.etaDate}` : "in stock");
+const arrives = (o: Shown, hasCity: boolean) => (hasCity ? `arrives ${fmtDay(o.cart.etaDate)}` : "in stock");
 
 const line = (o: Shown, n: number, hasCity: boolean) => {
   const p = o.product;
@@ -58,5 +58,5 @@ export function pickReply(opts: Shown[], hasCity = true): string {
   const i = pickIndex(opts);
   const o = opts[i];
   const why = o.style?.why ? o.style.why : `it is the best match for what you asked, and ${o.product.sold} people bought it`;
-  return `I'd pick number ${i + 1}, ${o.product.name}: ${why}. It is ${fmtRs(o.cart.total)}, ${hasCity ? `arrives ${o.cart.etaDate}` : "in stock (tell me your city for the delivery date)"}. Tap Confirm on it, or Try on first.`;
+  return `I'd pick number ${i + 1}, ${o.product.name}: ${why}. It is ${fmtRs(o.cart.total)}, ${hasCity ? `arrives ${fmtDay(o.cart.etaDate)}` : "in stock (tell me your city for the delivery date)"}. Tap Confirm on it, or Try on first.`;
 }

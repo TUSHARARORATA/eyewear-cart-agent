@@ -152,7 +152,7 @@
       </div>
       <div id="stress" aria-live="polite"></div>
       <h2>Test results</h2>
-      <p><label><input type="checkbox" id="useai"> use AI reader</label> <button class="primary" id="runeval">Run all tests</button> <button class="ghost" id="runcap">Run captured failures</button></p>
+      <p><label><input type="checkbox" id="useai"> use AI reader</label> <button class="primary" id="runeval">Run all tests</button> <button class="ghost" id="runconv">Run conversations</button> <button class="ghost" id="runcap">Run captured failures</button></p>
       <div id="evalsum" class="stats"></div>
       <div id="evalrows"></div>
       <h3>Settings in one place</h3>
@@ -178,8 +178,15 @@ function say(who, text) {
   d.className = "msg " + who; d.textContent = text; $("#log").appendChild(d); $("#log").scrollTop = 1e9;
 }
 
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+async function api(path, body, staff = false) {
+  const headers = { "content-type": "application/json", ...(staff ? { "x-staff-pin": sessionStorage.getItem("staffPin") ?? "" } : {}) };
+  const r = await fetch(path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
+  if (r.status === 401 && staff) {
+    const pin = prompt("Optician / store lead: enter the staff PIN");
+    if (!pin) return { error: "staff PIN needed" };
+    sessionStorage.setItem("staffPin", pin);
+    return api(path, body, staff);
+  }
   return r.json();
 }
 
@@ -255,7 +262,8 @@ function renderTrace(t) {
 }
 
 async function loadOrders() {
-  const os = await api("/api/orders");
+  const os = await api("/api/orders", undefined, true);
+  if (!Array.isArray(os)) { $("#queue").innerHTML = `<p class="muted">Staff only. ${esc(os.error ?? "")}</p>`; return; }
   const waiting = os.filter((o) => o.status === "waiting_approval");
   $("#queue").innerHTML = waiting.length ? waiting.map((o) => `
     <div class="card" style="margin:8px 0">
@@ -270,7 +278,7 @@ async function loadOrders() {
 }
 $("#queue").onclick = async (e) => {
   const id = e.target.dataset?.rev; if (!id) return;
-  const r = await api(`/api/orders/${id}/review`, { action: e.target.dataset.act, reviewer: "optician" });
+  const r = await api(`/api/orders/${id}/review`, { action: e.target.dataset.act, reviewer: "optician" }, true);
   if (r.error) alert(r.error);
   loadOrders();
 };
@@ -317,7 +325,8 @@ $("#capture").onclick = async () => {
   if (!last) return;
   const expect = prompt("What should have happened? Type cart, ask or no_cart", "ask");
   if (!["cart", "ask", "no_cart"].includes(expect)) return;
-  const r = await api("/api/eval/capture", { message: last.intent.raw, expect, why: "" });
+  const turns = last.intent.raw.split("\n");
+  const r = await api("/api/eval/capture", turns.length > 1 ? { turns, expect } : { message: turns[0], expect });
   say("bot", `Saved as test case ${r.count}. It runs with every test run from now on.`);
 };
 api("/api/customers").then((cs) => {
@@ -342,6 +351,7 @@ api("/api/impact").then((m) => {
 });
 $("#runeval").onclick = () => runEval("practice");
 $("#runcap").onclick = () => runEval("captured");
+$("#runconv").onclick = () => runEval("conversations");
 api("/api/info").then((i) => {
   $("#aistate").textContent = i.ai.on ? `AI reader on (${i.ai.models.small}, ${i.ai.models.big} when unsure).` : "AI reader off: rules only."; $("#config").textContent = `Data: ${i.products} products, ${i.stores} stores (${i.source}). Today: ${i.today}\n` + JSON.stringify(i.config, null, 1); });
 </script>

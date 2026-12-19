@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-12-19T08:06:47.901Z",
+  "savedAt": "2026-12-19T08:20:43.659Z",
   "practice": {
     "today": "2026-12-19",
     "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
@@ -8,8 +8,8 @@
     "passed": 28,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 2.57,
-    "p95ms": 20.59,
+    "p50ms": 2.51,
+    "p95ms": 22.48,
     "costPaisePerOrder": 0
   },
   "blind": {
@@ -20,8 +20,8 @@
     "passed": 40,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 0.67,
-    "p95ms": 20.07,
+    "p50ms": 0.68,
+    "p95ms": 18.89,
     "costPaisePerOrder": 0
   },
   "practiceWithAi": {
@@ -32,9 +32,9 @@
     "passed": 28,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 949.74,
-    "p95ms": 2934.74,
-    "costPaisePerOrder": 3.983571428571429
+    "p50ms": 4.16,
+    "p95ms": 3116.47,
+    "costPaisePerOrder": 2.985
   },
   "blindWithAi": {
     "today": "2026-12-19",
@@ -44,9 +44,33 @@
     "passed": 40,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 1037.7,
-    "p95ms": 5020.03,
-    "costPaisePerOrder": 11.103499999999997
+    "p50ms": 897.38,
+    "p95ms": 5159.89,
+    "costPaisePerOrder": 8.4965
+  },
+  "conversations": {
+    "today": "2026-12-19",
+    "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
+    "mode": "rules only",
+    "cases": 18,
+    "passed": 18,
+    "successPct": 100,
+    "blockers": 0,
+    "p50ms": 6.02,
+    "p95ms": 46.51,
+    "costPaisePerOrder": 0
+  },
+  "conversationsWithAi": {
+    "today": "2026-12-19",
+    "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
+    "mode": "rules + AI (us.anthropic.claude-haiku-5-5 / us.anthropic.claude-sonnet-5-5)",
+    "cases": 18,
+    "passed": 18,
+    "successPct": 100,
+    "blockers": 0,
+    "p50ms": 2831.46,
+    "p95ms": 5888.76,
+    "costPaisePerOrder": 22.000555555555554
   },
   "blindFirstRun": {
     "today": "2026-12-19",

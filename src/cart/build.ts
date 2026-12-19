@@ -1,4 +1,4 @@
-import { Cart, Catalog, Face, Intent, LensOption, Paise, Product, fmtRs } from "../types.js";
+import { Cart, Catalog, Face, Intent, LensOption, Paise, Product, fmtDay, fmtRs, fmtStore } from "../types.js";
 import { StyleFit, styleFit } from "../style/style.js";
 import { WAREHOUSE } from "../data/practice-rules.js";
 import { addDays, bestOffer, deliveryDays, deliveryRule, lensFitsRx, stockAt, storesIn } from "./rules.js";
@@ -34,15 +34,21 @@ export const PREMIUM_STEP = 1.5;
 export function lineup<T extends { score: number; cart: Cart; product: Product }>(scored: T[], limit: number): (T & { label: Option["label"] })[] {
   if (!scored.length) return [];
   const used = new Set<T>();
-  const take = (o: T | undefined, label: Option["label"]) => (o && !used.has(o) ? (used.add(o), [{ ...o, label }]) : []);
+  const looks = new Set<string>();
+  const look = (o: T) => `${o.product.shape}|${o.product.color}`;
+  const take = (o: T | undefined, label: Option["label"]) => (o && !used.has(o) ? (used.add(o), looks.add(look(o)), [{ ...o, label }]) : []);
+  /** A stylist shows range: prefer a shape or colour not already on screen, else the first that qualifies. */
+  const varied = (ok: (o: T) => boolean, order: T[] = scored) => order.find((o) => ok(o) && !used.has(o) && !looks.has(look(o))) ?? order.find((o) => ok(o) && !used.has(o));
   const best = scored[0];
+  const cheapest = Math.min(...scored.map((o) => o.cart.total));
   const out = [
     ...take(best, "Best match"),
-    ...take(scored.find((o) => o.cart.total >= best.cart.total * PREMIUM_STEP), "Premium pick"),
-    ...take(scored.reduce((m, o) => (o.cart.total < m.cart.total ? o : m), best), "Best value"),
+    ...take(varied((o) => o.cart.total >= best.cart.total * PREMIUM_STEP), "Premium pick"),
+    ...take(varied((o) => o.cart.total === cheapest), "Best value"),
   ];
-  for (const o of scored) {
-    if (out.length >= limit) break;
+  while (out.length < limit) {
+    const o = varied(() => true);
+    if (!o) break;
     out.push(...take(o, "Also a good match"));
   }
   return out.slice(0, limit);
@@ -117,12 +123,12 @@ export function priceCart(cat: Catalog, p: Product, lens: LensOption | null, sto
   };
 }
 
-function reason(o: { cart: Cart; product: Product; lens: LensOption | null; style: StyleFit }, i: Intent, cat: Catalog): string {
+function reason(o: { cart: Cart; product: Product; lens: LensOption | null; style: StyleFit }, i: Intent, cat: Catalog, today: string): string {
   const parts = [`${fmtRs(o.cart.total)}${i.budget ? ` of your ${fmtRs(i.budget)} budget` : ""}`];
   if (o.style.why) parts.unshift(o.style.why);
   if (fitsFace(o.product, i.face)) parts.push(`${o.product.frameWidthMm} mm wide, fits your face`);
   const store = cat.storeById?.get(o.cart.lines[0].storeId) ?? cat.stores.find((s) => s.id === o.cart.lines[0].storeId);
-  parts.push(i.city ? `in stock at ${store?.name ?? o.cart.lines[0].storeId}, arrives ${o.cart.etaDate}` : "in stock; delivery date once you tell me the city");
+  parts.push(i.city ? `in stock at ${fmtStore(store?.name ?? o.cart.lines[0].storeId)}, arrives ${fmtDay(o.cart.etaDate, today)}` : "in stock; delivery date once you tell me the city");
   if (o.lens) parts.push(o.lens.name);
   if (o.cart.offerId) parts.push(`${fmtRs(o.cart.discount)} off with ${o.cart.offerId}`);
   if (o.product.sold > 1) parts.push(`bought ${o.product.sold} times`);
@@ -174,7 +180,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
     return { ...f, style, score: Math.round(score * 10) / 10 };
   });
   scored.sort((a, b) => b.score - a.score || a.cart.total - b.cart.total || a.product.id.localeCompare(b.product.id));
-  const top: Option[] = lineup(scored, limit).map((o) => ({ ...o, reason: reason(o, i, cat) }));
+  const top: Option[] = lineup(scored, limit).map((o) => ({ ...o, reason: reason(o, i, cat, today) }));
 
   const nearest: string[] = [];
   if (!scored.length) {

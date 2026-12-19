@@ -8,6 +8,7 @@ import { runEval } from "./run.js";
 const today = process.argv[2] ?? "2026-12-19";
 const practice = await runEval("evals/practice.json", today);
 const blind = await runEval("evals/holdout-blind.json", today);
+const conversations = await runEval("evals/conversations.json", today);
 const load = existsSync("runs/load-latest.json") ? JSON.parse(readFileSync("runs/load-latest.json", "utf8")) : null;
 const firstBlindRun = existsSync("docs/data/blind-first-run.json") ? JSON.parse(readFileSync("docs/data/blind-first-run.json", "utf8")) : null;
 
@@ -28,6 +29,8 @@ const out = {
   blind: strip(blind.summary),
   practiceWithAi: latestAi("practice.json"),
   blindWithAi: latestAi("holdout-blind.json"),
+  conversations: strip(conversations.summary),
+  conversationsWithAi: latestAi("conversations.json"),
   blindFirstRun: firstBlindRun,
   blindStillFailing: blind.rows.filter((r) => !r.pass).map((r) => ({ id: r.id, expect: r.expect, got: r.got })),
   load,
