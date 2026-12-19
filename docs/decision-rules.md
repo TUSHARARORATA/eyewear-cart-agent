@@ -42,6 +42,7 @@ A person can accept a concern in the optician screen. A person can never approve
 | delivery | `on_time` (pass), `city_missing` (unknown), `wrong_city`, `route_not_served`, `eta_mismatch`, `late_delivery` (violation) |
 | matches | `item_matches_request` (pass), `wrong_color`, `wrong_shape`, `wrong_frame_type`, `wrong_kind`, `wrong_gender` (violation) |
 | size | `size_fits` (pass), `size_unknown` (unknown), `wrong_size` (violation), `no_size` (n/a) |
+| fit | `fits_face` (pass), frame width unknown (unknown), `wrong_size` (violation: frame width outside face width ± 5 mm), no face width (n/a) |
 | lens | `lens_ok` (pass), `rx_missing` (unknown), `lens_missing`, `addon_missing`, `lens_cannot_make_rx` (violation), `unrequested_lens_cost` (concern) |
 | rx | `rx_valid` (pass), `rx_axis_missing`, `rx_axis_invalid`, `pd_implausible` (unknown), `rx_out_of_range` (violation), `rx_eyes_differ`, `rx_plus_cyl`, `rx_old` (concern) |
 | offer | `offer_valid` (pass), `discount_without_offer`, `offer_invalid` (violation), `no_offer` (n/a) |
@@ -54,6 +55,10 @@ A person can accept a concern in the optician screen. A person can never approve
 `RX_LIMITS`: SPH within ±20, CYL within 6, eyes differ by at most 3.00 before an optician looks, PD 50–80 mm, saved prescription at most 365 days old.
 
 `FACTORS` (ranking among carts that pass): price 0.35, popularity 0.35, delivery speed 0.30.
+
+`FACTORS_WITH_FACE` (when the shopper shared a face): style 0.40, price 0.20, popularity 0.20, speed 0.20. `STYLE_WEIGHTS` inside style: frame shape 0.70, rim 0.15, colour 0.15. A shape with lift below `RARE_LIFT` 0.6 for that face gets an honest tip. `FIT_MM` 5: Lenskart's fit window is face width ± 5 mm.
+
+Popularity is log-scaled, so a frame bought 5,000 times cannot outrank a frame that clearly suits the face.
 
 ## Prescription first
 
