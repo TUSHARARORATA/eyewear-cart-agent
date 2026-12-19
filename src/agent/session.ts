@@ -23,13 +23,19 @@ export interface Order {
 
 interface Session { id: string; intent?: Intent; turns: Turn[] }
 
+const MAX_SESSIONS = 5000;
 const sessions = new Map<string, Session>();
 export const orders: Order[] = [];
 
 export function session(id?: string): Session {
   const key = id && sessions.has(id) ? id : id ?? randomUUID();
-  if (!sessions.has(key)) sessions.set(key, { id: key, turns: [] });
-  return sessions.get(key)!;
+  if (!sessions.has(key)) {
+    if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
+    sessions.set(key, { id: key, turns: [] });
+  }
+  const s = sessions.get(key)!;
+  if (s.turns.length > 20) s.turns.splice(0, s.turns.length - 20);
+  return s;
 }
 
 export async function chat(cat: Catalog, client: LlmClient | null, sessionId: string | undefined, message: string, today: string, customer?: Customer): Promise<Turn & { sessionId: string }> {
