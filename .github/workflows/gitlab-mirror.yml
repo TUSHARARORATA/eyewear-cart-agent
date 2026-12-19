@@ -1,0 +1,23 @@
+name: Copy to Lenskart GitLab
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      GITLAB_TOKEN: ${{ secrets.GITLAB_TOKEN }}
+      GITLAB_PROJECT: ${{ vars.GITLAB_PROJECT }}
+    steps:
+      - name: Can GitHub reach the event GitLab?
+        run: curl -s -o /dev/null -w "gitlab sign-in page: HTTP %{http_code}\n" https://gitlab-visionhack.lenskart.com/users/sign_in
+      - uses: actions/checkout@v4
+        if: ${{ env.GITLAB_TOKEN != '' && env.GITLAB_PROJECT != '' }}
+        with:
+          fetch-depth: 0
+      - name: Push main to GitLab
+        if: ${{ env.GITLAB_TOKEN != '' && env.GITLAB_PROJECT != '' }}
+        run: git push "https://oauth2:${GITLAB_TOKEN}@gitlab-visionhack.lenskart.com/${GITLAB_PROJECT}.git" HEAD:main --force
