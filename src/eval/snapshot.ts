@@ -9,6 +9,7 @@ const today = process.argv[2] ?? "2026-12-19";
 const practice = await runEval("evals/practice.json", today);
 const blind = await runEval("evals/holdout-blind.json", today);
 const conversations = await runEval("evals/conversations.json", today);
+const conversationsBlind = await runEval("evals/conversations-blind.json", today);
 const load = existsSync("runs/load-latest.json") ? JSON.parse(readFileSync("runs/load-latest.json", "utf8")) : null;
 const firstBlindRun = existsSync("docs/data/blind-first-run.json") ? JSON.parse(readFileSync("docs/data/blind-first-run.json", "utf8")) : null;
 
@@ -31,6 +32,9 @@ const out = {
   blindWithAi: latestAi("holdout-blind.json"),
   conversations: strip(conversations.summary),
   conversationsWithAi: latestAi("conversations.json"),
+  conversationsBlind: strip(conversationsBlind.summary),
+  conversationsBlindFirstRun: { passed: 14, cases: 15, wrongCarts: 0, note: "first run against commit 2161fa2, rules only; scored by a separate reviewer agent" },
+  conversationsBlindStillFailing: conversationsBlind.rows.filter((r) => !r.pass).map((r) => ({ id: r.id, expect: r.expect, got: r.got })),
   blindFirstRun: firstBlindRun,
   blindStillFailing: blind.rows.filter((r) => !r.pass).map((r) => ({ id: r.id, expect: r.expect, got: r.got })),
   load,

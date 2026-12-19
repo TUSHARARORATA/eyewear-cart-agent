@@ -1,6 +1,7 @@
 import { Cart, Catalog, Face, Intent, LensOption, Paise, Product, fmtDay, fmtRs, fmtStore } from "../types.js";
 import { StyleFit, styleFit } from "../style/style.js";
 import { WAREHOUSE } from "../data/practice-rules.js";
+import { METALLIC } from "../intent/parse.js";
 import { addDays, bestOffer, deliveryDays, deliveryRule, lensFitsRx, stockAt, storesIn } from "./rules.js";
 
 /**
@@ -80,6 +81,11 @@ export function matchesAttributes(p: Product, i: Intent): boolean {
   if (i.frameTypes.length && !i.frameTypes.includes(p.frameType.toLowerCase())) return false;
   if (i.gender && p.gender !== i.gender && p.gender !== "Unisex") return false;
   if (i.size && p.size !== i.size) return false;
+  const brand = p.brand.toLowerCase().replace(/ online$/, "");
+  if (i.brands?.length && !i.brands.some((b) => brand === b || brand.startsWith(`${b} `))) return false;
+  const material = (p.material ?? "").toLowerCase();
+  if (i.materials?.length && !i.materials.some((m) => (m === "metal" ? METALLIC.test(material) && !/non/.test(material) : material.includes(m)))) return false;
+  if (i.avoidMetal && METALLIC.test(material) && !/non/.test(material)) return false;
   return true;
 }
 

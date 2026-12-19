@@ -139,6 +139,10 @@ export interface Intent {
   needsPowerLens: boolean;
   /** Progressive / bifocal (an ADD power). Our lens list is single vision, so this needs a store fitting. */
   progressive?: boolean;
+  /** Brand and frame material the shopper named; avoidMetal for "no metal" / allergy. */
+  brands?: string[];
+  materials?: string[];
+  avoidMetal?: boolean;
   /** What this message asked that the agent cannot fully do, said up front (kids, two pairs, ...). */
   notes?: string[];
   wantedCode: string | null; // a coupon the shopper typed

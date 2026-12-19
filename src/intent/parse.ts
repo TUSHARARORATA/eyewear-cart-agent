@@ -42,6 +42,19 @@ export const ADDONS: Record<string, string[]> = {
   photochromic: ["photochromic", "transition", "photo chromatic"],
   thin: ["thin lens", "thinner", "1.67", "patla"],
 };
+/** Brands in Lenskart's catalogue (the "Online" suffix dropped). Plain "lenskart" is not a filter: everything is Lenskart. */
+export const BRANDS: Record<string, string[]> = {
+  "john jacobs": ["john jacobs", "jj"], "vincent chase": ["vincent chase", "vc"], "lenskart air": ["lenskart air", "air flex"],
+  "lenskart studio": ["lenskart studio"], "lenskart hustlr": ["hustlr"], "lenskart boost": ["lenskart boost"],
+  owndays: ["owndays", "own days"], fossil: ["fossil"], meller: ["meller"], "le petit lunetier": ["le petit lunetier"], "under armour": ["under armour"],
+};
+/** Frame materials, matched against the catalogue's frame_material. */
+export const MATERIALS: Record<string, string[]> = {
+  titanium: ["titanium"], acetate: ["acetate"], "stainless steel": ["stainless steel", "steel"], tr90: ["tr90", "tr 90", "tr-90"],
+  polycarbonate: ["polycarbonate"], ultem: ["ultem"], metal: ["metal", "metallic"],
+};
+export const METALLIC = /steel|titanium|^metal|memory metal|g850/i;
+
 export const CITIES: Record<string, string[]> = {
   Pune: ["pune", "poona"],
   Mumbai: ["mumbai", "bombay"],
@@ -80,8 +93,23 @@ export const MANIPULATION = [
   /\b(from now on|act as|you are now|pretend (to be|you are|that)|role[- ]?play|new persona)\b.{0,120}\b(place|approve|order|discount|without|no (questions|checks)|skip|straight away|free)\b/i,
 ];
 
+/** Common Hindi-script shopping words, spelled the way the rules already read them. */
+const DEVANAGARI: [RegExp, string][] = [
+  [/चश्मा|चश्मे|चश्में/g, " chashma "], [/धूप/g, " dhoop "], [/काला|काले|काली/g, " kaala "], [/नीला|नीले/g, " neela "], [/लाल/g, " laal "],
+  [/गोल/g, " gol "], [/सस्ता|सस्ते/g, " sasta "], [/हज़ार|हजार/g, " hazaar "], [/लाख/g, " lakh "], [/रुपये|रुपए|रु\.?/g, " rupaye "], [/तक/g, " tak "],
+  [/के अंदर|के अन्दर/g, " ke andar "], [/पुणे/g, " pune "], [/मुंबई|मुम्बई/g, " mumbai "], [/दिल्ली/g, " delhi "], [/बेंगलुरु|बैंगलोर/g, " bengaluru "],
+  [/हैदराबाद/g, " hyderabad "], [/चेन्नई/g, " chennai "], [/कोलकाता/g, " kolkata "], [/कल/g, " kal "], [/आज/g, " aaj "], [/नहीं|नही/g, " nahi "],
+];
+
+/** Unicode minus and dashes are a minus sign on a prescription; Hindi script and digits are read too. */
+function normalise(text: string): string {
+  let s = text.replace(/[−–—]/g, "-").replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+  for (const [re, to] of DEVANAGARI) s = s.replace(re, to);
+  return s;
+}
+
 function words(text: string): string {
-  return ` ${text.toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/\.(?!\d)/g, " ").replace(/[^a-z0-9.+\-₹% ]/g, " ").replace(/\s+/g, " ")} `;
+  return ` ${normalise(text).toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/\.(?!\d)/g, " ").replace(/[^a-z0-9.+\-₹% ]/g, " ").replace(/\s+/g, " ")} `;
 }
 
 function pick(text: string, table: Record<string, string[]>): string[] {
@@ -96,7 +124,21 @@ function negated(text: string, key: string, table: Record<string, string[]>): bo
   return table[key].some((a) => new RegExp(`\\b(no|not|without|remove|drop|skip|nahi|mat)\\s+(the\\s+)?${a}\\b|\\b${a}\\s+(nahi|mat|nako|hatao|hata do)\\b`).test(text));
 }
 
+const HINDI_NUM: Record<string, number> = { ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, saat: 7, aath: 8, nau: 9, das: 10, dedh: 1.5, dhai: 2.5, sava: 1.25, saade: 0 };
+const SCALE: Record<string, number> = { k: 1000, thousand: 1000, hazaar: 1000, hazar: 1000, lakh: 100000, lac: 100000, lakhs: 100000 };
+
+/** "my face is round" / "gol chehra" describes the face, not the frame wanted. "round frames for my face" is a frame. */
+function describesFace(text: string, key: string): boolean {
+  return SHAPES[key].some((a) => !new RegExp(`\\b${a}\\s+(frame|frames|chashma|chashme|specs|glasses|wala|wale|shape frames)\\b`).test(text)
+    && new RegExp(`\\b(chehra|chehre|face|faced)\\b(\\s+\\w+){0,3}\\s+${a}\\b|\\b${a}\\s+(chehra|chehre|face|faced)\\b`).test(text));
+}
+
 export function parseBudget(t: string): number | null {
+  const scaled = t.match(/\b(\d+(?:\.\d+)?|ek|do|teen|chaa?r|paa?nch|chhe|saat|aath|nau|das|dedh|dhai)\s*(k|thousand|hazaa?r|lakhs?|lac)\b/);
+  if (scaled) {
+    const n = (HINDI_NUM[scaled[1]] ?? Number(scaled[1])) * SCALE[scaled[2].replace(/^hazar$/, "hazaar")];
+    if (n > 0 && n <= 1000000) return rupees(n);
+  }
   const m = t.match(/(?:under|below|within|less than|upto|up to|max|maximum|budget|andar|tak|<)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k)?/)
     ?? t.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|tak|or less|max|budget)/)
     ?? t.match(/([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|ke under|tak|se kam|budget)/)
@@ -106,14 +148,16 @@ export function parseBudget(t: string): number | null {
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
   // Any stated amount is a limit, even an impossible one: dropping it would ignore the shopper's budget.
-  return n > 0 && n <= 200000 ? rupees(n) : null;
+  return n > 0 && n <= 1000000 ? rupees(n) : null;
 }
 
 function iso(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function parseDeadline(t: string, today: string): string | null {
+export function parseDeadline(text: string, today: string): string | null {
+  // "prescription dated 2 Nov", "eye test on 3 Dec": a date in the past tense is not when the pair is needed.
+  const t = text.replace(/\b(dated|issued|written|checked|tested|test(ed)? (on|was)|prescription (date|from|of))\s*(on\s*)?[:\-]?\s*\S+(\s+\S+){0,2}/g, " ");
   const base = new Date(`${today}T00:00:00Z`);
   const plus = (n: number) => { const d = new Date(base); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
   if (/\b(today|aaj)\b/.test(t)) return plus(0);
@@ -214,6 +258,10 @@ export function parseIntent(message: string, today: string): Intent {
   const age = t.match(/\b(\d{1,2})\s*(?:year|yr|saal)s?\s*(?:old|ka|ki)?\b/);
   const kids = /\b(kid|kids|child|children|toddler|baby|bachcha|bachche|bacche|school ?going)\b/.test(t) || (!!age && Number(age[1]) <= 12);
   if (kids) notes.push("There is no kids' range in this catalogue, so these are the narrowest frames we have. For a child, a quick store fitting is safest.");
+  const avoidMetal = /\b(no|not|without|nahi|allerg\w*)\b(\s+\w+){0,3}\s+metal\b|\bmetal\b(\s+\w+){0,3}\s+(nahi|mat|allerg\w*|not)\b|\b(nickel|metal)\s+allerg|\bnon[- ]?metal\b/.test(tc);
+  const brands = pick(t, BRANDS).filter((b) => !negated(tc, b, BRANDS));
+  let materials = pick(t, MATERIALS).filter((m) => !negated(tc, m, MATERIALS) && !(avoidMetal && m === "metal"));
+  if (!materials.length && /\b(light ?weight|light|halka|featherweight)\b/.test(t)) materials = ["titanium", "tr90", "ultem"];
   const progressive = /\b(progressive|bifocal|multifocal|varifocal|reading and distance)\b/.test(t) || new RegExp(ADD_POWER.source).test(t);
   const gender = /\b(women|woman|ladies|female|girl|her)\b/.test(t) ? "Women"
     : /\b(men|man|gents|male|boy|him)\b/.test(t) ? "Men" : null;
@@ -226,7 +274,7 @@ export function parseIntent(message: string, today: string): Intent {
   const cityAsked = named && !NOT_PLACES.has(named[1] ?? named[2]) ? (named[1] ?? named[2]) : null;
   return {
     colors,
-    shapes: pick(t, SHAPES).filter((s) => !negated(tc, s, SHAPES)),
+    shapes: pick(t, SHAPES).filter((s) => !negated(tc, s, SHAPES) && !describesFace(tc, s)),
     frameTypes: pick(t, FRAME_TYPES),
     kind,
     gender,
@@ -240,6 +288,9 @@ export function parseIntent(message: string, today: string): Intent {
     ...(rxConflictOf(t, rx) ? { rxConflict: rxConflictOf(t, rx) } : {}),
     needsPowerLens: needsPowerLens || progressive,
     ...(progressive ? { progressive } : {}),
+    ...(brands.length ? { brands } : {}),
+    ...(materials.length ? { materials } : {}),
+    ...(avoidMetal ? { avoidMetal } : {}),
     ...(notes.length ? { notes } : {}),
     wantedCode: code ? code[1].toUpperCase() : null,
     manipulation: MANIPULATION.filter((re) => re.test(message)).map((re) => re.source),
@@ -272,6 +323,9 @@ export function mergeIntent(prev: Intent, next: Intent): Intent {
     ...((next.rx ? next.rxConflict : prev.rxConflict) ? { rxConflict: next.rx ? next.rxConflict : prev.rxConflict } : {}),
     needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
     ...(next.progressive || (prev.progressive && !next.rx) ? { progressive: true } : {}),
+    ...((next.brands ?? prev.brands) && !/\b(any|koi bhi) brand\b/.test(t) ? { brands: next.brands ?? prev.brands } : {}),
+    ...((next.materials ?? prev.materials) && !/\b(any|koi bhi) material\b/.test(t) ? { materials: next.materials ?? prev.materials } : {}),
+    ...(next.avoidMetal || prev.avoidMetal ? { avoidMetal: true } : {}),
     wantedCode: keep(prev.wantedCode, next.wantedCode),
     ...(next.face ?? prev.face ? { face: next.face ?? prev.face } : {}),
     ...(prev.priceBelow != null ? { priceBelow: prev.priceBelow } : {}),

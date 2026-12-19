@@ -176,7 +176,7 @@ const lens: Check = ({ intent, cart, cat }) => {
 const rx: Check = ({ intent, today }) => {
   if (intent.progressive) {
     return r("rx", "violation", "progressive_in_store", "progressive and bifocal lenses need a fitting in a Lenskart store; the online lens list here is single vision",
-      "book a store visit for the lenses; I can still show you frames now");
+      "book a store visit for progressive lenses; for a single-vision pair, send your distance power without the ADD");
   }
   const x = intent.rx;
   if (!x) return r("rx", intent.needsPowerLens ? "unknown" : "not_applicable", intent.needsPowerLens ? "rx_missing" : "no_rx",

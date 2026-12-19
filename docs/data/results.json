@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-12-19T08:20:43.659Z",
+  "savedAt": "2026-12-19T08:37:12.622Z",
   "practice": {
     "today": "2026-12-19",
     "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
@@ -8,8 +8,8 @@
     "passed": 28,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 2.51,
-    "p95ms": 22.48,
+    "p50ms": 2.69,
+    "p95ms": 20.22,
     "costPaisePerOrder": 0
   },
   "blind": {
@@ -20,8 +20,8 @@
     "passed": 40,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 0.68,
-    "p95ms": 18.89,
+    "p50ms": 0.88,
+    "p95ms": 20.62,
     "costPaisePerOrder": 0
   },
   "practiceWithAi": {
@@ -56,8 +56,8 @@
     "passed": 18,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 6.02,
-    "p95ms": 46.51,
+    "p50ms": 6.95,
+    "p95ms": 47.92,
     "costPaisePerOrder": 0
   },
   "conversationsWithAi": {
@@ -72,6 +72,31 @@
     "p95ms": 5888.76,
     "costPaisePerOrder": 22.000555555555554
   },
+  "conversationsBlind": {
+    "today": "2026-12-19",
+    "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
+    "mode": "rules only",
+    "cases": 15,
+    "passed": 14,
+    "successPct": 93.3,
+    "blockers": 0,
+    "p50ms": 2.8,
+    "p95ms": 48.29,
+    "costPaisePerOrder": 0
+  },
+  "conversationsBlindFirstRun": {
+    "passed": 14,
+    "cases": 15,
+    "wrongCarts": 0,
+    "note": "first run against commit 2161fa2, rules only; scored by a separate reviewer agent"
+  },
+  "conversationsBlindStillFailing": [
+    {
+      "id": "b-06-past-date",
+      "expect": "no_cart",
+      "got": "ask"
+    }
+  ],
   "blindFirstRun": {
     "today": "2026-12-19",
     "catalog": "practice rules (stand-in until Track 04 data)",

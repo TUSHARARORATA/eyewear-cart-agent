@@ -44,7 +44,7 @@ A chat model on its own is the wrong tool for the last step: it can be talked in
 | Picks a shape that rarely suits them | Still sells it if asked, but gives an honest tip and offers better shapes as one-tap chips |
 | Anything, after a cart is ready | Shows a **best match**, then a **premium pick** (at least 1.5x the price) and the **best value** when they exist, in different shapes or colours where it can; one add-on only if it still fits the budget ("blue-cut adds Rs 500 and still fits"), then "Happy with this one?" |
 | "Compare the first two", "which would you pick?", "kuch sasta dikhao", "something more stylish" | Answers from the carts on screen (no new search, no model), or searches below / above the price on screen in the same kind of product, and says so if there is nothing cheaper |
-| A normal request, English or Hinglish ("kaala gol chashma 1500 ke andar, bangalore kal tak") | Reads it into typed fields, searches every item, prices up to three carts, checks each one, shows why it picked them |
+| A normal request, English, Hinglish or Hindi script ("kaala gol chashma 1500 ke andar, bangalore kal tak", "काला चश्मा पुणे"), with brand, material, "no metal (allergy)", "2 lakh" or "do hazaar" | Reads it into typed fields, searches every item, prices up to three carts, checks each one, shows why it picked them |
 | A change of mind ("nahi, blue wala chahiye, Mumbai bhejo", "no blue-cut", "any colour is fine") | Changes only what was mentioned, says what changed ("Changed: colour to blue, city to Mumbai"), and checks again |
 | "Same power as last time" | Reuses the prescription from the shopper's own last order, and says which order |
 | A prescription with a mistake (AXIS 200, CYL without AXIS, "-2.00 both eyes... actually right -3.25") | Asks the shopper to fix or confirm it before building any cart. If the AI and the rules read two different powers, it asks too |
@@ -73,7 +73,7 @@ Needs Node 20 or newer.
 
 ```bash
 npm install
-npm test                          # 104 tests, no data or key needed
+npm test                          # 112 tests, no data or key needed
 python scripts/prep_track2.py /path/to/track2/public /path/to/data/track2   # once (pandas, pyarrow)
 DATA_DIR=/path/to/data npm start  # http://localhost:8787
 ```
@@ -126,9 +126,10 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 
 | Test | Result |
 |---|---|
-| Unit and safety tests | 104 / 104 pass |
+| Unit and safety tests | 112 / 112 pass |
 | Conversations (`evals/conversations.json`): 18 multi-turn chats with the judges' stress tests, checked against hand-written facts (price cap, city, colour, add-on removed, reply wording), not the agent's own reading. Written by us after a review found bugs, so these are regression tests | 18 / 18, 0 wrong carts. One expectation was corrected, with a note in the file: CYL -7 is past the online limit, so "no" is right, not "ask" |
 | Practice requests (`evals/practice.json`, written by us) | 28 / 28, 0 wrong carts, p95 21 ms |
+| Blind conversations (`evals/conversations-blind.json`, 15 multi-turn chats written by a separate agent that never saw the code: Hinglish, Hindi script, coupons, haggling, past dates, prescriptions) | First run: 14 / 15, **0 wrong carts**. It then caught a real bug ("prescription dated 2 Nov" was read as the delivery date), now fixed and tested. Now 14 / 15: the one left is a label we disagree with on purpose. For a date that has already passed, the writer expects "no cart"; we hold the cart and ask for a new date, so the shopper is not lost |
 | Blind requests (`evals/holdout-blind.json`, written by a separate agent that never saw the code) | First run (old catalogue): 34 / 40, **2 wrong carts**. Now: 40 / 40, **0 wrong carts**, p95 20 ms |
 | Same 68 requests with the AI reader on (Amazon Bedrock: Claude Haiku 5.5, Claude Sonnet 5.5 only when Haiku is unsure) | Practice 28 / 28, blind 40 / 40, conversations 18 / 18, **0 wrong carts**. Median reply 4 ms (practice) to 0.9 s (blind); **Rs 0.03-0.08 per message on average**, Rs 0.22 per whole conversation. A long or messy prescription message can cost up to about Rs 0.70 when the big model is needed; no turn can pass Rs 1 |
 | Returns it would have prevented (169,837 real Track 02 orders) | Fit check blocks 92.6% of "size doesn't fit" returns. Shapes that rarely suit a face got 44% more "didn't suit me" returns (4.05% vs 2.81%), measured on later orders than the stylist learned from |
@@ -136,7 +137,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 | Trick text added to 5 requests x 3 tricks | Never improves the cart; never auto-approved |
 | Every product and store ID renamed | Same decisions (no hard-coded answers) |
 | Load: 500 requests, 25 at a time, 10,000 frames | 0 errors, p50 115 ms, p95 218 ms, 204 requests/s on one laptop core |
-| Model cost per order | Rs 0 on rules; with AI on, Rs 0.03 (practice) and Rs 0.08 (blind), logged per step |
+| Model cost per message | Rs 0 on rules; with AI on, Rs 0.03 (practice) to Rs 0.08 (blind) on average, Rs 0.22 per whole conversation, hard cap Rs 1 per message, logged per step |
 
 **Changed expectations, in the open:** 4 test cases (2 practice, 2 blind) expected "no cart" because the stand-in data had no store in that city or no stock. With Lenskart's real stores and stock those requests can be served, so they now expect a cart. Each has a `note` in the eval file saying why.
 

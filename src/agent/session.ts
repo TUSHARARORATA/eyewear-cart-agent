@@ -68,8 +68,9 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
     return { ...t, sessionId: s.id };
   }
   const before = s.intent;
-  const priced = (r === "cheaper" || r === "premium") && last?.chosen && s.intent ? last.chosen : null;
-  if (s.intent && said.budget != null) s.intent = { ...s.intent, priceBelow: undefined, priceAbove: undefined };
+  const at = positionOf(message);
+  const priced = (r === "cheaper" || r === "premium") && last?.chosen && s.intent ? (at != null ? last.options[at] ?? last.chosen : last.chosen) : null;
+  if (s.intent && (said.budget != null || !priced)) s.intent = { ...s.intent, priceBelow: undefined, priceAbove: undefined };
   if (priced && s.intent) {
     const total = priced.cart.total;
     s.intent = { ...s.intent, kind: s.intent.kind ?? priced.product.kind, priceBelow: r === "cheaper" ? total : undefined, priceAbove: r === "premium" ? total : undefined };
@@ -85,11 +86,27 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
   }
   const changed = before ? changes(before, t.intent) : "";
   if (changed) t.reply = `Changed: ${changed}. ${t.reply}`;
-  if (said.notes?.length) t.reply = `${said.notes.join(" ")} ${t.reply}`;
+  const notes = [...(said.notes ?? [])];
+  if (said.wantedCode && !cat.offers.some((o) => o.id.toUpperCase() === said.wantedCode)) {
+    notes.push(`${said.wantedCode} isn't a valid code here.${cat.offers.length ? ` Offers I can apply: ${cat.offers.map((o) => o.id).join(", ")}; the best one is added to your cart by itself.` : ""}`);
+  } else if (!said.wantedCode && HAGGLE.test(message)) {
+    notes.push("Prices are fixed by Lenskart; I already apply the best real offer to each cart, shown on the card.");
+  }
+  if (notes.length) t.reply = `${notes.join(" ")} ${t.reply}`;
   if (priced) t.trace.unshift({ step: `stylist: ${r} than ${fmtRs(priced.cart.total)} (code)`, ms: 0, costPaise: 0, detail: "price window set from the cart on screen" });
   s.intent = t.intent;
   s.turns.push(t);
   return { ...t, sessionId: s.id };
+}
+
+const HAGGLE = /\b\d{1,2}\s*%\s*(off|discount)|\b(discount|chhoot|chhut)\s+(do|dedo|de do|please|chahiye|milega|kar)|\bbest price\b|\bkam kar(o|do)\b|\bnegotiat/i;
+
+/** "the second one" / "doosra" -> 1. */
+function positionOf(message: string): number | null {
+  const m = message.toLowerCase().match(/\b(first|1st|pehla|pehle|second|2nd|doosra|dusra|third|3rd|teesra|tisra)\b|\bnumber\s*([123])\b|#([123])\b/);
+  if (!m) return null;
+  if (m[2] ?? m[3]) return Number(m[2] ?? m[3]) - 1;
+  return /first|1st|pehl/.test(m[1]) ? 0 : /second|2nd|doosra|dusra/.test(m[1]) ? 1 : 2;
 }
 
 const emptyTurn = (intent: Intent): Turn => ({

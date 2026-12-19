@@ -129,6 +129,71 @@ describe("round 2: requests the agent cannot fully do", () => {
   });
 });
 
+describe("round 3: what a Lenskart CPO types first", () => {
+  it("a Unicode minus is a minus: the power is never flipped to plus", () => {
+    const i = parseIntent("black frames Pune, right −2.50 left –2.25", TODAY);
+    expect(i.rx?.sphRight).toBe(-2.5);
+    expect(i.rx?.sphLeft).toBe(-2.25);
+  });
+
+  it("reads lakh, hazaar and k budgets", () => {
+    expect(parseIntent("budget 3 lakh, Pune", TODAY).budget).toBe(30000000);
+    expect(parseIntent("do hazaar tak, Pune", TODAY).budget).toBe(200000);
+    expect(parseIntent("under 2.5k Pune", TODAY).budget).toBe(250000);
+  });
+
+  it("reads brand, material and 'no metal'", () => {
+    const a = parseIntent("John Jacobs black rectangle frames Bengaluru under 5000", TODAY);
+    expect(a.brands).toEqual(["john jacobs"]);
+    expect(parseIntent("lightweight titanium frames Pune", TODAY).materials).toEqual(["titanium"]);
+    const n = parseIntent("metal frame nahi chahiye skin allergy hai, Pune", TODAY);
+    expect(n.avoidMetal).toBe(true);
+    expect(n.materials ?? []).not.toContain("metal");
+  });
+
+  it("'no metal' never shows a metal frame", async () => {
+    const cat = testCatalog();
+    cat.products.forEach((p, k) => { p.material = k % 2 ? "Stainless Steel" : "Acetate"; });
+    const t = await chat(cat, null, undefined, "frames to Pune under 3000, no metal please, allergy", TODAY);
+    expect(t.options.length).toBeGreaterThan(0);
+    expect(t.options.every((o) => o.product.material === "Acetate")).toBe(true);
+  });
+
+  it("'my face is round' is the face, not the frame; Hindi script is read", () => {
+    expect(parseIntent("mera chehra thoda gol hai, Pune", TODAY).shapes).toEqual([]);
+    expect(parseIntent("round frames for my oval face, Pune", TODAY).shapes).toEqual(["round"]);
+    const h = parseIntent("काला चश्मा पुणे २००० तक", TODAY);
+    expect(h.kind).toBe("eyeframe");
+    expect(h.colors).toEqual(["black"]);
+    expect(h.city).toBe("Pune");
+    expect(h.budget).toBe(200000);
+  });
+
+  it("'prescription dated 2 Nov' is not a delivery date", () => {
+    expect(parseIntent("RE -1.50 LE -1.75, prescription dated 2 Nov 2026, Mumbai by Wednesday", TODAY).deadline).toBe("2026-12-23");
+    expect(parseIntent("eye test on 3 Dec, frames to Pune", TODAY).deadline).toBeNull();
+  });
+
+  it("a past date holds the cart and does not say Ready", async () => {
+    const t = await chat(testCatalog(), null, undefined, "black rectangle frames to Pune under 2000, must reach by 15 dec", TODAY);
+    expect(t.reply).toMatch(/already passed/);
+    expect(t.reply).not.toMatch(/Ready/);
+    expect(t.options.some((o) => o.gate.decision === "approve")).toBe(false);
+  });
+
+  it("a fake coupon is named as invalid; haggling gets a straight answer; the price window clears", async () => {
+    const cat = testCatalog();
+    const first = await chat(cat, null, undefined, "frames to Pune under 3000", TODAY);
+    const c = await chat(cat, null, first.sessionId, "use code LENSKART50", TODAY);
+    expect(c.reply).toMatch(/LENSKART50 isn't a valid code/);
+    const h = await chat(cat, null, first.sessionId, "can you do 10% off?", TODAY);
+    expect(h.reply).toMatch(/Prices are fixed/);
+    await chat(cat, null, first.sessionId, "something cheaper", TODAY);
+    const after = await chat(cat, null, first.sessionId, "black please", TODAY);
+    expect(after.intent.priceBelow).toBeUndefined();
+  });
+});
+
 describe("memory", () => {
   it("a placed order with a new power becomes the shopper's 'last time'", async () => {
     const cat = testCatalog();
