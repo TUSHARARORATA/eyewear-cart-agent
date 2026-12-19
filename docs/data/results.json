@@ -1,27 +1,27 @@
 {
-  "savedAt": "2026-12-19T06:29:23.925Z",
+  "savedAt": "2026-12-19T07:25:47.632Z",
   "practice": {
     "today": "2026-12-19",
-    "catalog": "practice rules (stand-in until Track 04 data)",
+    "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
     "mode": "rules only",
     "cases": 28,
     "passed": 28,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 1.04,
-    "p95ms": 11.07,
+    "p50ms": 2.4,
+    "p95ms": 21.03,
     "costPaisePerOrder": 0
   },
   "blind": {
     "today": "2026-12-19",
-    "catalog": "practice rules (stand-in until Track 04 data)",
+    "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
     "mode": "rules only",
     "cases": 40,
-    "passed": 38,
-    "successPct": 95,
+    "passed": 40,
+    "successPct": 100,
     "blockers": 0,
-    "p50ms": 0.26,
-    "p95ms": 2.83,
+    "p50ms": 0.63,
+    "p95ms": 20.14,
     "costPaisePerOrder": 0
   },
   "blindFirstRun": {
@@ -74,25 +74,14 @@
       }
     ]
   },
-  "blindStillFailing": [
-    {
-      "id": "h-08",
-      "expect": "cart",
-      "got": "no_cart"
-    },
-    {
-      "id": "h-11",
-      "expect": "cart",
-      "got": "no_cart"
-    }
-  ],
+  "blindStillFailing": [],
   "load": {
-    "requests": 1000,
+    "requests": 500,
     "concurrency": 25,
     "errors": 0,
-    "p50ms": 36.7,
-    "p95ms": 69,
-    "p99ms": 82.3,
-    "perSecond": 634
+    "p50ms": 115.3,
+    "p95ms": 218.4,
+    "p99ms": 249.7,
+    "perSecond": 204
   }
 }

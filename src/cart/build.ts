@@ -1,6 +1,7 @@
 import { Cart, Catalog, Face, Intent, LensOption, Paise, Product, fmtRs } from "../types.js";
 import { StyleFit, styleFit } from "../style/style.js";
-import { addDays, bestOffer, deliveryDays, lensFitsRx, stockAt } from "./rules.js";
+import { WAREHOUSE } from "../data/practice-rules.js";
+import { addDays, bestOffer, deliveryDays, deliveryRule, lensFitsRx, stockAt, storesIn } from "./rules.js";
 
 /**
  * Search and cart building, all in code. The catalog never goes into a prompt:
@@ -62,10 +63,13 @@ export function chooseLens(cat: Catalog, p: Product, i: Intent): LensOption | nu
 
 /** Fastest store with stock that can deliver to the city: same-city store first, then warehouse. */
 export function chooseStore(cat: Catalog, productId: string, city: string): { storeId: string; days: number } | null {
+  const rule = deliveryRule(cat, city);
+  if (!rule) return null;
+  const local = storesIn(cat, city);
   let best: { storeId: string; days: number } | null = null;
   for (const [storeId, qty] of cat.stock.get(productId) ?? []) {
     if (qty < 1) continue;
-    const days = deliveryDays(cat, storeId, city);
+    const days = storeId === WAREHOUSE ? rule.warehouseDays : local.has(storeId) ? rule.sameCityDays : null;
     if (days != null && (!best || days < best.days || (days === best.days && storeId < best.storeId))) best = { storeId, days };
   }
   return best;
@@ -130,7 +134,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
   const maxSold = Math.max(1, ...feasible.map((f) => f.product.sold));
   const minTotal = Math.min(...feasible.map((f) => f.cart.total), Infinity);
   const W = i.face ? FACTORS_WITH_FACE : FACTORS;
-  const scored: Option[] = feasible.map((f) => {
+  const scored = feasible.map((f) => {
     const days = (Date.parse(f.cart.etaDate) - Date.parse(today)) / 86400000;
     const style = styleFit(i.face, f.product);
     const factors = {
@@ -140,9 +144,10 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
       style: style.score,
     };
     const score = 100 * (W.price * factors.price + W.popularity * factors.popularity + W.speed * factors.speed + W.style * factors.style);
-    return { ...f, style, score: Math.round(score * 10) / 10, reason: reason({ ...f, style }, i, cat) };
+    return { ...f, style, score: Math.round(score * 10) / 10 };
   });
   scored.sort((a, b) => b.score - a.score || a.cart.total - b.cart.total || a.product.id.localeCompare(b.product.id));
+  const top: Option[] = scored.slice(0, limit).map((o) => ({ ...o, reason: reason(o, i, cat) }));
 
   const nearest: string[] = [];
   if (!scored.length) {
@@ -150,7 +155,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
     if (near.earliest) nearest.push(`earliest match arrives ${near.earliest.eta}`);
   }
   return {
-    options: scored.slice(0, limit),
+    options: top,
     misses: (Object.entries(misses) as [Miss["code"], number][]).filter(([, n]) => n > 0).map(([code, count]) => ({ code, count })),
     nearest,
     considered: cat.products.length,

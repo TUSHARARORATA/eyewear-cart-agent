@@ -20,10 +20,30 @@ export function storeCity(cat: Catalog, storeId: string): string | null {
 /** Days to deliver from a store to a city, or null when that route is not served. */
 const ruleIndex = new WeakMap<Catalog["delivery"], Map<string, Catalog["delivery"][number]>>();
 
-export function deliveryDays(cat: Catalog, storeId: string, city: string): number | null {
+export function deliveryRule(cat: Catalog, city: string): Catalog["delivery"][number] | undefined {
   let idx = ruleIndex.get(cat.delivery);
   if (!idx) ruleIndex.set(cat.delivery, (idx = new Map(cat.delivery.map((d) => [d.city.toLowerCase(), d]))));
-  const rule = idx.get(city.toLowerCase());
+  return idx.get(city.toLowerCase());
+}
+
+const cityStores = new WeakMap<Catalog["stores"], Map<string, Set<string>>>();
+/** Ids of the stores in a city. */
+export function storesIn(cat: Catalog, city: string): Set<string> {
+  let idx = cityStores.get(cat.stores);
+  if (!idx) {
+    idx = new Map();
+    for (const s of cat.stores) {
+      const k = s.city.toLowerCase();
+      if (!idx.has(k)) idx.set(k, new Set());
+      idx.get(k)!.add(s.id);
+    }
+    cityStores.set(cat.stores, idx);
+  }
+  return idx.get(city.toLowerCase()) ?? new Set();
+}
+
+export function deliveryDays(cat: Catalog, storeId: string, city: string): number | null {
+  const rule = deliveryRule(cat, city);
   if (!rule) return null;
   if (storeId === WAREHOUSE) return rule.warehouseDays;
   return storeCity(cat, storeId)?.toLowerCase() === city.toLowerCase() ? rule.sameCityDays : null;
