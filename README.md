@@ -73,7 +73,7 @@ Needs Node 20 or newer.
 
 ```bash
 npm install
-npm test                          # 112 tests, no data or key needed
+npm test                          # 116 tests, no data or key needed
 python scripts/prep_track2.py /path/to/track2/public /path/to/data/track2   # once (pandas, pyarrow)
 DATA_DIR=/path/to/data npm start  # http://localhost:8787
 ```
@@ -126,7 +126,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 
 | Test | Result |
 |---|---|
-| Unit and safety tests | 112 / 112 pass |
+| Unit and safety tests | 116 / 116 pass |
 | Conversations (`evals/conversations.json`): 18 multi-turn chats with the judges' stress tests, checked against hand-written facts (price cap, city, colour, add-on removed, reply wording), not the agent's own reading. Written by us after a review found bugs, so these are regression tests | 18 / 18, 0 wrong carts. One expectation was corrected, with a note in the file: CYL -7 is past the online limit, so "no" is right, not "ask" |
 | Practice requests (`evals/practice.json`, written by us) | 28 / 28, 0 wrong carts, p95 21 ms |
 | Blind conversations (`evals/conversations-blind.json`, 15 multi-turn chats written by a separate agent that never saw the code: Hinglish, Hindi script, coupons, haggling, past dates, prescriptions) | First run: 14 / 15, **0 wrong carts**. It then caught a real bug ("prescription dated 2 Nov" was read as the delivery date), now fixed and tested. Now 14 / 15: the one left is a label we disagree with on purpose. For a date that has already passed, the writer expects "no cart"; we hold the cart and ask for a new date, so the shopper is not lost |
@@ -175,6 +175,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 - No kids' range or progressive lenses in the data we were given, so the agent says so instead of guessing.
 - Memory of new orders lives in the server's memory for this demo; a real deployment would write it to the order database.
 - The rules reader knows common Hinglish; rarer phrasing goes to the AI reader.
+- Some catalogue product names disagree with their own colour or shape fields (a "Gunmetal Blue" frame tagged black). The organisers' rule is not to change given data, so the agent filters on the fields and shows the name as Lenskart wrote it.
 - Next: learn ranking weights from real session-to-purchase data, and turn every live failure into a test with the "save as a test" button (already in the app).
 
 ## License

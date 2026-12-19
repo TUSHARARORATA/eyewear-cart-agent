@@ -143,6 +143,12 @@ export interface Intent {
   brands?: string[];
   materials?: string[];
   avoidMetal?: boolean;
+  /** "most premium", "best you have": rank the dearest first, within the budget. */
+  premium?: boolean;
+  /** The rules are sure of the kind ("sunglasses mat dikhao", a prescription with no sunglasses), so the AI may not override it. */
+  kindFirm?: boolean;
+  /** Shapes the shopper used for their face ("chehra gol hai"), never a frame filter. */
+  faceShapes?: string[];
   /** What this message asked that the agent cannot fully do, said up front (kids, two pairs, ...). */
   notes?: string[];
   wantedCode: string | null; // a coupon the shopper typed

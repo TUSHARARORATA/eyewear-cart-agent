@@ -85,7 +85,8 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
     return { ...keep, sessionId: s.id };
   }
   const changed = before ? changes(before, t.intent) : "";
-  if (changed) t.reply = `Changed: ${changed}. ${t.reply}`;
+  const placed = last?.options.map((o) => placedFor.get(o)).find((o) => o && o.status !== "rejected");
+  if (changed) t.reply = `Changed: ${changed}. ${placed ? `${placed.id} is already ${placed.status === "placed" ? "placed" : "with staff"} and stays as it is; this is a new quote. ` : ""}${t.reply}`;
   const notes = [...(said.notes ?? [])];
   if (said.wantedCode && !cat.offers.some((o) => o.id.toUpperCase() === said.wantedCode)) {
     notes.push(`${said.wantedCode} isn't a valid code here.${cat.offers.length ? ` Offers I can apply: ${cat.offers.map((o) => o.id).join(", ")}; the best one is added to your cart by itself.` : ""}`);

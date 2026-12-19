@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-12-19T08:37:12.622Z",
+  "savedAt": "2026-12-19T08:40:59.802Z",
   "practice": {
     "today": "2026-12-19",
     "catalog": "Lenskart Track 02 catalogue + store stock; delivery days, warehouse stock, lenses and offers are our synthetic add-ons",
@@ -8,8 +8,8 @@
     "passed": 28,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 2.69,
-    "p95ms": 20.22,
+    "p50ms": 3.47,
+    "p95ms": 26.51,
     "costPaisePerOrder": 0
   },
   "blind": {
@@ -21,7 +21,7 @@
     "successPct": 100,
     "blockers": 0,
     "p50ms": 0.88,
-    "p95ms": 20.62,
+    "p95ms": 22.79,
     "costPaisePerOrder": 0
   },
   "practiceWithAi": {
@@ -56,8 +56,8 @@
     "passed": 18,
     "successPct": 100,
     "blockers": 0,
-    "p50ms": 6.95,
-    "p95ms": 47.92,
+    "p50ms": 7.06,
+    "p95ms": 55.81,
     "costPaisePerOrder": 0
   },
   "conversationsWithAi": {
@@ -80,8 +80,8 @@
     "passed": 14,
     "successPct": 93.3,
     "blockers": 0,
-    "p50ms": 2.8,
-    "p95ms": 48.29,
+    "p50ms": 2.84,
+    "p95ms": 50.480000000000004,
     "costPaisePerOrder": 0
   },
   "conversationsBlindFirstRun": {

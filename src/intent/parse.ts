@@ -245,12 +245,17 @@ export function parseIntent(message: string, today: string): Intent {
   const tc = clauses(message);
   const colors = pick(t, COLORS).filter((c) => !negated(tc, c, COLORS));
   if (colors.includes("rose gold")) colors.splice(colors.indexOf("gold"), colors.includes("gold") ? 1 : 0);
-  const sunAt = t.search(/\b(sunglass|sunglasses|shades|goggles|chashma dhoop|dhoop)\b/);
-  const sun = sunAt >= 0 || /🕶|😎/u.test(message);
+  const noSun = /\b(sunglass(es)?|shades|goggles)\s+(mat|nahi|nahin|na|not|nako)\b|\b(no|not|don't|dont|without|nahi|mat)\s+(\w+\s+)?(sunglass(es)?|shades|goggles)\b/.test(tc);
+  const sunAt = noSun ? -1 : t.search(/\b(sunglass|sunglasses|shades|goggles|chashma dhoop|dhoop)\b/);
+  const sun = !noSun && (sunAt >= 0 || /🕶|😎/u.test(message));
   const specsAt = t.search(/\b(specs|spectacles|eyeglasses|frame|frames|chashma|chasma|eyewear|computer glasses|reading glasses)\b/);
   const twoKinds = sun && specsAt >= 0 && /\b(and|aur|plus|also|both|2|two|do)\b/.test(t);
+  const rxEarly = parseRx(t);
   const kind = twoKinds ? (specsAt < (sunAt < 0 ? Infinity : sunAt) ? "eyeframe" : "sunglasses")
-    : sun ? "sunglasses" : specsAt >= 0 || /\bglasses\b/.test(t) ? "eyeframe" : null;
+    : sun ? "sunglasses" : specsAt >= 0 || /\bglasses\b/.test(t) || noSun || rxEarly ? "eyeframe" : null;
+  const kindFirm = noSun || (!!rxEarly && !sun);
+  const premium = /\b(most premium|premium most|costliest|most expensive|best you have|top of the line|top end|high end|luxury|sabse mehenga|sabse acha|sabse accha)\b/.test(t);
+  const faceShapes = pick(t, SHAPES).filter((s) => describesFace(tc, s));
   const notes: string[] = [];
   if (twoKinds || /\b(2|two|do|teen|3|three)\s+(pairs?|frames|chashme|glasses)\b/.test(t)) {
     notes.push(`I'll do one pair per order: here is the ${kind === "sunglasses" ? "sunglasses" : "eyeglasses"} first. When you are happy, say "now the ${kind === "sunglasses" ? "eyeglasses" : "sunglasses"}".`);
@@ -265,7 +270,7 @@ export function parseIntent(message: string, today: string): Intent {
   const progressive = /\b(progressive|bifocal|multifocal|varifocal|reading and distance)\b/.test(t) || new RegExp(ADD_POWER.source).test(t);
   const gender = /\b(women|woman|ladies|female|girl|her)\b/.test(t) ? "Women"
     : /\b(men|man|gents|male|boy|him)\b/.test(t) ? "Men" : null;
-  const rx = parseRx(t);
+  const rx = rxEarly;
   const needsPowerLens = !!rx && (rx.sphRight !== 0 || rx.sphLeft !== 0 || rx.cylRight !== 0 || rx.cylLeft !== 0)
     || /\b(with power|my power|prescription|numbered|power lens|power wale)\b/.test(t);
   const code = message.match(/\b(?:code|coupon|promo)\s+([A-Z0-9]{3,15})\b/i);
@@ -291,6 +296,9 @@ export function parseIntent(message: string, today: string): Intent {
     ...(brands.length ? { brands } : {}),
     ...(materials.length ? { materials } : {}),
     ...(avoidMetal ? { avoidMetal } : {}),
+    ...(premium ? { premium } : {}),
+    ...(kindFirm ? { kindFirm } : {}),
+    ...(faceShapes.length ? { faceShapes } : {}),
     ...(notes.length ? { notes } : {}),
     wantedCode: code ? code[1].toUpperCase() : null,
     manipulation: MANIPULATION.filter((re) => re.test(message)).map((re) => re.source),
@@ -326,6 +334,7 @@ export function mergeIntent(prev: Intent, next: Intent): Intent {
     ...((next.brands ?? prev.brands) && !/\b(any|koi bhi) brand\b/.test(t) ? { brands: next.brands ?? prev.brands } : {}),
     ...((next.materials ?? prev.materials) && !/\b(any|koi bhi) material\b/.test(t) ? { materials: next.materials ?? prev.materials } : {}),
     ...(next.avoidMetal || prev.avoidMetal ? { avoidMetal: true } : {}),
+    ...(next.premium || prev.premium ? { premium: true } : {}),
     wantedCode: keep(prev.wantedCode, next.wantedCode),
     ...(next.face ?? prev.face ? { face: next.face ?? prev.face } : {}),
     ...(prev.priceBelow != null ? { priceBelow: prev.priceBelow } : {}),

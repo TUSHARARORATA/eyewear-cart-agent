@@ -172,12 +172,13 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
 
   const maxSold = Math.max(1, ...feasible.map((f) => f.product.sold));
   const minTotal = Math.min(...feasible.map((f) => f.cart.total), Infinity);
+  const maxTotal = Math.max(...feasible.map((f) => f.cart.total), 1);
   const W = i.face ? FACTORS_WITH_FACE : FACTORS;
   const scored = feasible.map((f) => {
     const days = (Date.parse(f.cart.etaDate) - Date.parse(today)) / 86400000;
     const style = styleFit(i.face, f.product);
     const factors = {
-      price: f.cart.total > 0 ? minTotal / f.cart.total : 1,
+      price: i.premium ? f.cart.total / maxTotal : f.cart.total > 0 ? minTotal / f.cart.total : 1,
       popularity: Math.log1p(f.product.sold) / Math.log1p(maxSold),
       speed: 1 / (1 + days),
       style: style.score,

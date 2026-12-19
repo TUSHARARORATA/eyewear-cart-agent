@@ -169,6 +169,37 @@ describe("round 3: what a Lenskart CPO types first", () => {
     expect(h.budget).toBe(200000);
   });
 
+  it("round 4: 'sunglasses mat dikhao' means eyeglasses, and a prescription defaults to eyeglasses", () => {
+    expect(parseIntent("sunglasses mat dikhao, specs chahiye, black, Pune", TODAY).kind).toBe("eyeframe");
+    expect(parseIntent("no sunglasses please, black frames Pune", TODAY).kind).toBe("eyeframe");
+    const rx = parseIntent("Vincent Chase round, Pune, R -4.00 L +0.50", TODAY);
+    expect(rx.kind).toBe("eyeframe");
+    expect(rx.kindFirm).toBe(true);
+    expect(parseIntent("sunglasses with power, R -2.00 L -2.00, Pune", TODAY).kind).toBe("sunglasses");
+  });
+
+  it("round 4: the AI reader cannot turn a face shape into a frame filter or override a firm kind", () => {
+    const rules = parseIntent("mera chehra thoda gol hai, budget 2500, Noida, sunglasses mat dikhao", TODAY);
+    const { intent } = mergeReadings(rules, { shapes: ["round"], kind: "sunglasses" });
+    expect(intent.shapes).toEqual([]);
+    expect(intent.kind).toBe("eyeframe");
+  });
+
+  it("round 4: 'most premium' leads with the dearest cart in budget", async () => {
+    const t = await chat(testCatalog(), null, undefined, "most premium frames you have, budget 3 lakh, Pune", TODAY);
+    const totals = t.options.map((o) => o.cart.total);
+    expect(t.options[0].cart.total).toBe(Math.max(...totals));
+  });
+
+  it("round 4: changing your mind after ordering says the order stays", async () => {
+    const cat = testCatalog();
+    const a = await chat(cat, null, undefined, "black frames to Pune under 3000", TODAY);
+    const o = confirm(cat, a.sessionId, 0, TODAY);
+    expect("id" in o && o.status).toBe("placed");
+    const b = await chat(cat, null, a.sessionId, "arre nahi, brown wala chahiye", TODAY);
+    expect(b.reply).toMatch(/ORD-\d+ is already placed and stays as it is; this is a new quote/);
+  });
+
   it("'prescription dated 2 Nov' is not a delivery date", () => {
     expect(parseIntent("RE -1.50 LE -1.75, prescription dated 2 Nov 2026, Mumbai by Wednesday", TODAY).deadline).toBe("2026-12-23");
     expect(parseIntent("eye test on 3 Dec, frames to Pune", TODAY).deadline).toBeNull();

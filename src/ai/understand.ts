@@ -120,8 +120,9 @@ export function mergeReadings(rules: Intent, ai: Partial<Intent>): { intent: Int
   };
   const intent: Intent = {
     ...rules,
-    colors: pickList("colors"), shapes: pickList("shapes"), frameTypes: pickList("frameTypes"), addOns: pickList("addOns"),
-    kind: ai.kind ?? rules.kind, gender: rules.gender ?? ai.gender ?? null, size: rules.size ?? ai.size ?? null,
+    colors: pickList("colors"), shapes: pickList("shapes").filter((s) => rules.shapes.includes(s) || !rules.faceShapes?.includes(s)),
+    frameTypes: pickList("frameTypes"), addOns: pickList("addOns"),
+    kind: rules.kindFirm ? rules.kind : ai.kind ?? rules.kind, gender: rules.gender ?? ai.gender ?? null, size: rules.size ?? ai.size ?? null,
     city: rules.city ?? ai.city ?? null,
     budget: pickExact("budget"), rx: pickExact("rx"), deadline: pickExact("deadline"),
     wantedCode: rules.wantedCode ?? ai.wantedCode ?? null,
