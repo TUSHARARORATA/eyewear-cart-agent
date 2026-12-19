@@ -6,9 +6,11 @@ import { chat, confirm, orders, review } from "./agent/session.js";
 import { runEval } from "./eval/run.js";
 import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
 import { FACTORS } from "./cart/build.js";
+import { MODELS, defaultClient } from "./ai/llm.js";
 
 const app = new Hono();
 const cat = loadCatalog();
+const ai = defaultClient();
 const today = () => process.env.TODAY ?? new Date().toISOString().slice(0, 10);
 const CAPTURED = "evals/captured.json";
 
@@ -16,13 +18,14 @@ app.get("/", (c) => c.html(readFileSync("public/index.html", "utf8")));
 
 app.get("/api/info", (c) => c.json({
   products: cat.products.length, stores: cat.stores.length - 1, source: cat.source, today: today(),
+  ai: ai ? { on: true, models: MODELS } : { on: false, why: "no OPENAI_API_KEY; running on rules" },
   config: { CONCERN_WEIGHTS, ASK_THRESHOLD, RX_LIMITS, FACTORS },
 }));
 
 app.post("/api/chat", async (c) => {
   const { sessionId, message } = await c.req.json<{ sessionId?: string; message: string }>();
   if (!message?.trim()) return c.json({ error: "empty message" }, 400);
-  return c.json(chat(cat, sessionId, message.slice(0, 2000), today()));
+  return c.json(await chat(cat, ai, sessionId, message.slice(0, 2000), today()));
 });
 
 app.post("/api/confirm", async (c) => {
@@ -55,4 +58,4 @@ app.post("/api/eval/capture", async (c) => {
 
 const port = Number(process.env.PORT ?? 8787);
 serve({ fetch: app.fetch, port });
-console.log(`Eyewear cart agent on http://localhost:${port}  (${cat.products.length} products, ${cat.source})`);
+console.log(`Eyewear cart agent on http://localhost:${port}  (${cat.products.length} products, ${cat.source}; AI ${ai ? "on" : "off"})`);

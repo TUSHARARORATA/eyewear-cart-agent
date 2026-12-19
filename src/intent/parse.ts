@@ -5,7 +5,7 @@ import { Intent, Rx, SizeBand, rupees } from "../types.js";
  * model is down. Understands English and common Hinglish words.
  */
 
-const COLORS: Record<string, string[]> = {
+export const COLORS: Record<string, string[]> = {
   black: ["black", "kaala", "kala", "kali", "kaali"],
   blue: ["blue", "neela", "nila", "navy"],
   brown: ["brown", "bhura"],
@@ -21,7 +21,7 @@ const COLORS: Record<string, string[]> = {
   white: ["white", "safed"],
   "rose gold": ["rose gold"],
 };
-const SHAPES: Record<string, string[]> = {
+export const SHAPES: Record<string, string[]> = {
   rectangle: ["rectangle", "rectangular"],
   square: ["square", "chaukor"],
   round: ["round", "gol", "circle", "circular"],
@@ -31,12 +31,12 @@ const SHAPES: Record<string, string[]> = {
   oval: ["oval"],
   clubmaster: ["clubmaster", "browline"],
 };
-const FRAME_TYPES: Record<string, string[]> = {
+export const FRAME_TYPES: Record<string, string[]> = {
   "full rim": ["full rim", "full-rim", "fullrim"],
   "half rim": ["half rim", "half-rim", "halfrim", "semi rimless"],
   rimless: ["rimless"],
 };
-const ADDONS: Record<string, string[]> = {
+export const ADDONS: Record<string, string[]> = {
   "blue-cut": ["blue-cut", "blue cut", "bluecut", "blue light", "blu cut", "computer"],
   "anti-glare": ["anti-glare", "anti glare", "antiglare"],
   photochromic: ["photochromic", "transition", "photo chromatic"],

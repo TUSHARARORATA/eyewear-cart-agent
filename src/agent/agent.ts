@@ -2,6 +2,8 @@ import { Catalog, GateResult, Intent, fmtRs } from "../types.js";
 import { mergeIntent, parseIntent } from "../intent/parse.js";
 import { BuildResult, Option, buildCarts } from "../cart/build.js";
 import { evaluate, rxBlockers } from "../gate/gate.js";
+import { LlmClient } from "../ai/llm.js";
+import { understand } from "../ai/understand.js";
 
 export interface Step {
   step: string;
@@ -49,14 +51,31 @@ const timed = <T>(trace: Step[], step: string, fn: () => T, detail: (out: T) => 
   return out;
 };
 
+const intentSummary = (i: Intent) => JSON.stringify({ colors: i.colors, shapes: i.shapes, size: i.size, budget: i.budget, addOns: i.addOns, city: i.city, deadline: i.deadline, rx: !!i.rx, flags: i.manipulation.length });
+
+/** Rules-only turn: no network, same answer every time. Used by tests, evals and when there is no key. */
 export function runTurn(cat: Catalog, message: string, today: string, prev?: Intent): Turn {
   const t0 = performance.now();
   const trace: Step[] = [];
   const intent = timed(trace, "understand (rules)", () => {
     const now = parseIntent(message, today);
     return prev ? mergeIntent(prev, now) : now;
-  }, (i) => JSON.stringify({ colors: i.colors, shapes: i.shapes, size: i.size, budget: i.budget, addOns: i.addOns, city: i.city, deadline: i.deadline, rx: !!i.rx, flags: i.manipulation.length }));
+  }, intentSummary);
+  return decide(cat, intent, today, trace, t0);
+}
 
+/** Turn with the AI reader and guard model when a client is given; falls back to rules inside `understand`. */
+export async function runTurnAI(cat: Catalog, client: LlmClient | null, message: string, today: string, prev?: Intent): Promise<Turn> {
+  const t0 = performance.now();
+  const { intent: now, steps } = await understand(client, message, today);
+  const intent = prev ? mergeIntent(prev, now) : now;
+  const trace: Step[] = [...steps];
+  trace.push({ step: "understood as", ms: 0, costPaise: 0, detail: intentSummary(intent) });
+  return decide(cat, intent, today, trace, t0);
+}
+
+/** Everything after reading is code: search, price, gate. No model can change a decision here. */
+function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: number): Turn {
   const rxIssues = timed(trace, "check prescription first (code)", () => rxBlockers(intent),
     (x) => x.length ? x.map((c) => c.code).join(", ") : "nothing blocking");
   if (rxIssues.length) {
@@ -67,7 +86,7 @@ export function runTurn(cat: Catalog, message: string, today: string, prev?: Int
     const totalMs = Math.round((performance.now() - t0) * 100) / 100;
     trace.push({ step: "reply", ms: 0, costPaise: 0, detail: text.slice(0, 120) });
     return { intent, questions: hardNo ? [] : [{ field: "rx", text, options: ["I'll type it"] }], options: [], chosen: null, reply: text,
-      blockedBy: rxIssues.map((c) => c.code), build: { misses: [], nearest: [], considered: 0 }, trace, totalMs, costPaise: 0 };
+      blockedBy: rxIssues.map((c) => c.code), build: { misses: [], nearest: [], considered: 0 }, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0) };
   }
 
   const questions = questionsFor(intent);
