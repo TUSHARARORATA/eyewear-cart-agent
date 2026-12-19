@@ -34,27 +34,33 @@ const PRICES: Record<string, [number, number]> = {
   "gpt-4.1-nano": [0.1, 0.4],
   "gpt-4o": [2.5, 10],
   "gpt-4.1": [2, 8],
+  "us.amazon.nova-micro-v1:0": [0.035, 0.14],
+  "us.amazon.nova-lite-v1:0": [0.06, 0.24],
+  "us.amazon.nova-pro-v1:0": [0.8, 3.2],
+  "us.anthropic.claude-haiku-4-5-20251001-v1:0": [1, 5],
+  "us.anthropic.claude-sonnet-4-5-20250929-v1:0": [3, 15],
 };
 const RS_PER_USD = 86;
 
-export const MODELS = {
-  small: process.env.AI_SMALL_MODEL ?? "gpt-4o-mini",
-  big: process.env.AI_BIG_MODEL ?? "gpt-4o",
-};
+const OPENAI_MODELS = { small: "gpt-4o-mini", big: "gpt-4o" };
+const BEDROCK_MODELS = { small: "us.amazon.nova-lite-v1:0", big: "us.anthropic.claude-haiku-4-5-20251001-v1:0" };
+export const MODELS = { small: process.env.AI_SMALL_MODEL ?? OPENAI_MODELS.small, big: process.env.AI_BIG_MODEL ?? OPENAI_MODELS.big };
 
 export function costPaise(model: string, inTok: number, outTok: number): number {
   const [i, o] = PRICES[model] ?? [2.5, 10];
   return Math.round(((inTok * i + outTok * o) / 1e6) * RS_PER_USD * 100 * 100) / 100;
 }
 
-/** Key from the environment, or the event starter-kit file. Never logged. */
-export function apiKey(): string | null {
-  if (process.env.OPENAI_API_KEY) return process.env.OPENAI_API_KEY;
+/** A setting from the environment, or the event starter-kit file. Never logged. */
+export function setting(name: string): string | null {
+  if (process.env[name]) return process.env[name]!;
   const f = join(homedir(), ".config", "vision-hack", "env");
   if (!existsSync(f)) return null;
-  const m = readFileSync(f, "utf8").match(/^\s*(?:export\s+)?OPENAI_API_KEY\s*=\s*["']?([^"'\s]+)/m);
+  const m = readFileSync(f, "utf8").match(new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=\\s*["']?([^"'\\s]+)`, "m"));
   return m ? m[1] : null;
 }
+
+export const apiKey = (): string | null => setting("OPENAI_API_KEY");
 
 /** Budgets per turn, so a bad day cannot run up a bill. */
 export const BUDGET = { timeoutMs: 6000, maxCallsPerTurn: 3, maxPaisePerTurn: 50 };
@@ -97,12 +103,99 @@ export class OpenAiClient implements LlmClient {
   }
 }
 
+type BedrockAuth = { bearer: string } | { accessKeyId: string; secretAccessKey: string; sessionToken?: string };
+
+/**
+ * Amazon Bedrock through the Converse API. JSON comes back by forcing one tool call whose input
+ * schema is ours, the Bedrock equivalent of OpenAI's json_schema mode.
+ */
+export class BedrockClient implements LlmClient {
+  private cache = new Map<string, LlmResponse>();
+  constructor(private auth: BedrockAuth, private region = setting("AWS_REGION") ?? setting("AWS_DEFAULT_REGION") ?? "us-east-1") {}
+
+  async json(req: LlmRequest): Promise<LlmResponse> {
+    const model = MODELS[req.tier];
+    const k = createHash("sha256").update(JSON.stringify([model, req.system, req.user])).digest("hex");
+    const hit = this.cache.get(k);
+    if (hit) return { ...hit, cached: true, costPaise: 0, ms: 0 };
+    const t0 = performance.now();
+    const body = {
+      system: [{ text: req.system }],
+      messages: [{ role: "user", content: [{ text: req.user }] }],
+      inferenceConfig: { maxTokens: req.maxTokens, temperature: 0 },
+      toolConfig: {
+        tools: [{ toolSpec: { name: req.schemaName, description: "Return the answer in this exact shape.", inputSchema: { json: req.schema } } }],
+        toolChoice: { tool: { name: req.schemaName } },
+      },
+    };
+    const res = await this.converse(model, body);
+    const use = res.output?.message?.content?.find((c) => c.toolUse)?.toolUse;
+    if (!use) throw new Error("model call failed: no structured answer");
+    const out: LlmResponse = {
+      json: use.input,
+      model,
+      inputTokens: res.usage?.inputTokens ?? 0,
+      outputTokens: res.usage?.outputTokens ?? 0,
+      costPaise: costPaise(model, res.usage?.inputTokens ?? 0, res.usage?.outputTokens ?? 0),
+      ms: Math.round(performance.now() - t0),
+      cached: false,
+    };
+    this.cache.set(k, out);
+    return out;
+  }
+
+  private async converse(model: string, body: object): Promise<ConverseOut> {
+    if ("bearer" in this.auth) {
+      const res = await fetch(`https://bedrock-runtime.${this.region}.amazonaws.com/model/${encodeURIComponent(model)}/converse`, {
+        method: "POST",
+        signal: AbortSignal.timeout(BUDGET.timeoutMs),
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.auth.bearer}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`model call failed: HTTP ${res.status}`);
+      return (await res.json()) as ConverseOut;
+    }
+    const { BedrockRuntimeClient, ConverseCommand } = await import("@aws-sdk/client-bedrock-runtime");
+    const sdk = new BedrockRuntimeClient({ region: this.region, credentials: this.auth });
+    const out = await sdk.send(new ConverseCommand({ modelId: model, ...body } as never), { abortSignal: AbortSignal.timeout(BUDGET.timeoutMs) });
+    return out as unknown as ConverseOut;
+  }
+}
+
+interface ConverseOut {
+  output?: { message?: { content?: { toolUse?: { input: unknown } }[] } };
+  usage?: { inputTokens: number; outputTokens: number };
+}
+
+/** Bedrock credentials: an API key (bearer) first, then AWS access keys. */
+export function bedrockAuth(): BedrockAuth | null {
+  const bearer = setting("BEDROCK_API_KEY") ?? setting("AWS_BEARER_TOKEN_BEDROCK");
+  if (bearer) return { bearer };
+  const id = setting("AWS_ACCESS_KEY_ID"), secret = setting("AWS_SECRET_ACCESS_KEY");
+  if (id && secret) return { accessKeyId: id, secretAccessKey: secret, sessionToken: setting("AWS_SESSION_TOKEN") ?? undefined };
+  return null;
+}
+
 let client: LlmClient | null | undefined;
-/** The live client, or null when there is no key (the app then runs on rules only). */
+/** The live client, or null when there is no key (the app then runs on rules only). OpenAI first, then Bedrock. */
 export function defaultClient(): LlmClient | null {
   if (client === undefined) {
-    const key = process.env.AI === "off" ? null : apiKey();
-    client = key ? new OpenAiClient(key) : null;
+    client = null;
+    if (process.env.AI === "off") return client;
+    const key = apiKey();
+    const aws = bedrockAuth();
+    if (key && process.env.AI_PROVIDER !== "bedrock") client = new OpenAiClient(key);
+    else if (aws) {
+      MODELS.small = process.env.AI_SMALL_MODEL ?? BEDROCK_MODELS.small;
+      MODELS.big = process.env.AI_BIG_MODEL ?? BEDROCK_MODELS.big;
+      client = new BedrockClient(aws);
+    }
   }
   return client;
+}
+
+/** Which provider is live, for the status line. */
+export function provider(): string {
+  const c = defaultClient();
+  return c instanceof BedrockClient ? "Amazon Bedrock" : c ? "OpenAI" : "none";
 }

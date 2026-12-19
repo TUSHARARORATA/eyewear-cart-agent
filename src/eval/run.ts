@@ -81,7 +81,7 @@ if (process.argv[1]?.endsWith("run.ts")) {
   const file = args[0] ?? "evals/practice.json";
   const today = args[1] ?? new Date().toISOString().slice(0, 10);
   const client = process.argv.includes("--ai") ? defaultClient() : null;
-  if (process.argv.includes("--ai") && !client) console.log("No OPENAI_API_KEY found; running rules only.");
+  if (process.argv.includes("--ai") && !client) console.log("No OpenAI or Bedrock key found; running rules only.");
   const { summary, rows } = await runEval(file, today, client);
   for (const r of rows) {
     console.log(`${r.pass ? "PASS" : r.severity === "blocker" ? "BLOCK" : "FAIL"}  ${r.id.padEnd(18)} want ${r.expect.padEnd(7)} got ${r.got.padEnd(7)} ${r.pass ? "" : r.codes.join(",")} ${r.problems.join("; ")}`);

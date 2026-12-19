@@ -11,9 +11,11 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "load": "tsx src/eval/load.ts",
-    "snapshot": "tsx src/eval/snapshot.ts"
+    "snapshot": "tsx src/eval/snapshot.ts",
+    "ai:check": "tsx scripts/ai-check.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1194.0",
     "@hono/node-server": "^1.13.7",
     "csv-parse": "^5.6.0",
     "hono": "^4.6.14"

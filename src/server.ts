@@ -8,7 +8,7 @@ import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
 import { FACTORS, FACTORS_WITH_FACE } from "./cart/build.js";
 import { STYLE_WEIGHTS } from "./style/style.js";
 import { FIT_MM, faceFromInput } from "./style/face.js";
-import { MODELS, defaultClient } from "./ai/llm.js";
+import { MODELS, defaultClient, provider } from "./ai/llm.js";
 import { loadCustomers } from "./data/customers.js";
 
 const app = new Hono();
@@ -23,7 +23,7 @@ app.get("/face.js", (c) => c.body(readFileSync("public/face.js", "utf8"), 200, {
 
 app.get("/api/info", (c) => c.json({
   products: cat.products.length, stores: cat.stores.length - 1, source: cat.source, today: today(),
-  ai: ai ? { on: true, models: MODELS } : { on: false, why: "no OPENAI_API_KEY; running on rules" },
+  ai: ai ? { on: true, provider: provider(), models: MODELS } : { on: false, why: "no OpenAI or Bedrock key; running on rules" },
   config: { CONCERN_WEIGHTS, ASK_THRESHOLD, RX_LIMITS, FACTORS, FACTORS_WITH_FACE, STYLE_WEIGHTS, FIT_MM },
 }));
 
