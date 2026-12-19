@@ -90,10 +90,14 @@ function negated(text: string, key: string, table: Record<string, string[]>): bo
 export function parseBudget(t: string): number | null {
   const m = t.match(/(?:under|below|within|less than|upto|up to|max|maximum|budget|andar|tak|<)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k)?/)
     ?? t.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|tak|or less|max|budget)/)
-    ?? t.match(/([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|ke under|tak|se kam|budget)/);
+    ?? t.match(/([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|ke under|tak|se kam|budget)/)
+    ?? t.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(k)?/)
+    ?? t.match(/\b([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:rupees|rupaye|rupay|rupiya|rs|bucks)\b/)
+    ?? t.match(/(?:^|\s)(\d+(?:\.\d+)?)(k)\b/);
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
-  return n >= 100 && n <= 200000 ? rupees(n) : null;
+  // Any stated amount is a limit, even an impossible one: dropping it would ignore the shopper's budget.
+  return n > 0 && n <= 200000 ? rupees(n) : null;
 }
 
 function iso(d: Date): string {

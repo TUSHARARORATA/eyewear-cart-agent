@@ -55,4 +55,19 @@ describe("parseIntent", () => {
   it("respects 'not round'", () => {
     expect(parseIntent("square frames, not round", TODAY).shapes).toEqual(["square"]);
   });
+
+  // Found by the blind holdout: a dropped budget let an over-budget cart through.
+  it.each([
+    ["sunglasses under ₹99, Chennai", 9900],
+    ["bhai sirf 120 rupees hai mere paas, Hyderabad", 12000],
+    ["oval frames, ₹1,999, Delhi", 199900],
+    ["grey round sunglasses, 2k, Bangalore", 200000],
+    ["Round tortoise frame. Chennai. ₹3500.", 350000],
+  ])("keeps every stated amount as the budget: %s", (msg, paise) => {
+    expect(parseIntent(msg, TODAY).budget).toBe(paise);
+  });
+
+  it("does not read prescription numbers as a budget", () => {
+    expect(parseIntent("right -2.00 -0.50 x 90, pd 62, Pune", TODAY).budget).toBeNull();
+  });
 });

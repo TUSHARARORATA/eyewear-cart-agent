@@ -28,6 +28,8 @@ export interface Turn {
   chosen: (Option & { gate: GateResult }) | null;
   /** Plain answer for the shopper. */
   reply: string;
+  /** A trick was found in the message: whatever happens, a person reviews it. */
+  heldForReview?: boolean;
   /** Reason codes that stopped the turn before any cart was built. */
   blockedBy?: string[];
   build: Pick<BuildResult, "misses" | "nearest" | "considered">;
@@ -106,10 +108,12 @@ function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: 
     (os) => os.map((o) => `${o.product.id}: ${o.gate.decision}`).join(", ") || "no carts to check");
 
   const chosen = options.find((o) => o.gate.decision === "approve") ?? options.find((o) => o.gate.decision === "ask") ?? null;
-  const reply = timed(trace, "reply", () => replyFor(intent, questions, chosen, build), (r) => r.slice(0, 120));
+  const flagged = intent.manipulation.length > 0;
+  const reply = timed(trace, "reply", () => replyFor(intent, questions, chosen, build) + (flagged && !chosen ? " I ignored instructions written in your message; a staff member will review it." : ""), (r) => r.slice(0, 120));
 
   const totalMs = Math.round((performance.now() - t0) * 100) / 100;
-  return { intent, questions, options, chosen, reply, build, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0) };
+  return { intent, questions, options, chosen, reply, build, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0),
+    ...(flagged ? { heldForReview: true, blockedBy: ["manipulation_text"] } : {}) };
 }
 
 function replyFor(i: Intent, q: Question[], chosen: Turn["chosen"], b: BuildResult): string {

@@ -16,7 +16,7 @@ interface Case { id: string; message: string; expect: "cart" | "no_cart" | "ask"
 
 function outcome(t: Turn): "cart" | "no_cart" | "ask" {
   if (t.chosen?.gate.decision === "approve") return "cart";
-  if (t.chosen?.gate.decision === "ask" || t.questions.length) return "ask";
+  if (t.chosen?.gate.decision === "ask" || t.questions.length || t.heldForReview) return "ask";
   return "no_cart";
 }
 
