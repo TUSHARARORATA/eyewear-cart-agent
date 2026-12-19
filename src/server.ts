@@ -58,13 +58,26 @@ app.post("/api/confirm", async (c) => {
 
 /** Orders hold prescriptions, and only staff may approve. A shopper's browser never has the PIN. */
 const STAFF_PIN = setting("STAFF_PIN") ?? String(100000 + randomInt(900000));
-const isStaff = (pin: string | undefined) => !!pin && pin.length === STAFF_PIN.length && timingSafeEqual(Buffer.from(pin), Buffer.from(STAFF_PIN));
-const staffOnly = { error: "staff only: an optician or store lead must sign in with the staff PIN" };
+const badPins: number[] = [];
+const MAX_BAD_PINS_PER_MINUTE = 5;
+/** null when the PIN is right; otherwise the response to send. Wrong guesses are limited per minute. */
+function staffCheck(pin: string | undefined): { body: { error: string }; status: 401 | 429 } | null {
+  const now = Date.now();
+  while (badPins.length && now - badPins[0] > 60000) badPins.shift();
+  if (badPins.length >= MAX_BAD_PINS_PER_MINUTE) return { body: { error: "too many wrong PINs; try again in a minute" }, status: 429 };
+  if (pin && pin.length === STAFF_PIN.length && timingSafeEqual(Buffer.from(pin), Buffer.from(STAFF_PIN))) return null;
+  if (pin) badPins.push(now);
+  return { body: { error: "staff only: an optician or store lead must sign in with the staff PIN" }, status: 401 };
+}
 
-app.get("/api/orders", (c) => (isStaff(c.req.header("x-staff-pin")) ? c.json(orders.slice().reverse()) : c.json(staffOnly, 401)));
+app.get("/api/orders", (c) => {
+  const no = staffCheck(c.req.header("x-staff-pin"));
+  return no ? c.json(no.body, no.status) : c.json(orders.slice().reverse());
+});
 
 app.post("/api/orders/:id/review", async (c) => {
-  if (!isStaff(c.req.header("x-staff-pin"))) return c.json(staffOnly, 401);
+  const no = staffCheck(c.req.header("x-staff-pin"));
+  if (no) return c.json(no.body, no.status);
   const { action, reviewer } = await c.req.json<{ action: "approve" | "reject"; reviewer?: string }>();
   return c.json(review(cat, c.req.param("id"), action, `${(reviewer ?? "optician").slice(0, 40)} (staff PIN)`, today()));
 });

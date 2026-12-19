@@ -1,4 +1,4 @@
-import { Catalog, Face, GateResult, Intent, fmtRs } from "../types.js";
+import { Catalog, Face, GateResult, Intent, fmtDay, fmtRs } from "../types.js";
 import { mergeIntent, parseIntent } from "../intent/parse.js";
 import { BuildResult, Option, buildCarts, chooseLens } from "../cart/build.js";
 import { bestShapes } from "../style/style.js";
@@ -17,7 +17,7 @@ export interface Step {
 }
 
 export interface Question {
-  field: "city" | "rx";
+  field: "city" | "rx" | "deadline";
   text: string;
   options: string[];
 }
@@ -110,7 +110,10 @@ function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: 
       blockedBy: rxIssues.map((c) => c.code), build: { misses: [], nearest: [], considered: 0 }, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0) };
   }
 
+  const pastDate = intent.deadline && intent.deadline < today ? intent.deadline : null;
+  if (pastDate) intent = { ...intent, deadline: null };
   const questions = questionsFor(intent);
+  if (pastDate) questions.unshift({ field: "deadline", text: `${fmtDay(pastDate)} has already passed. Which date do you need them by?`, options: ["Tomorrow", "This week", "No rush"] });
   const build = timed(trace, "search + build carts (code)", () => buildCarts(cat, intent, today),
     (b) => `${b.considered} items checked, ${b.options.length} carts fit${b.misses.length ? `; misses: ${b.misses.map((m) => `${m.code} ${m.count}`).join(", ")}` : ""}`);
 
@@ -167,7 +170,8 @@ function replyFor(i: Intent, q: Question[], chosen: Turn["chosen"], b: BuildResu
     return `No cart meets every rule${why ? ` (${why})` : ""}.${b.nearest.length ? ` Nearest: ${b.nearest.join("; ")}.` : " Try fewer filters."}`;
   }
   const head = `${i.rxFrom ? `Using your prescription from ${i.rxFrom}. ` : ""}${chosen.product.name}: ${chosen.reason}.`;
-  return chosen.gate.decision === "approve" ? `${head} ${chosen.gate.message}` : `${head} ${chosen.gate.message}${q.length ? ` ${q.map((x) => x.text).join(" ")}` : ""}`;
+  const ask = q.filter((x) => chosen.gate.decision !== "approve" || x.field === "deadline");
+  return `${head} ${chosen.gate.message}${ask.length ? ` ${ask.map((x) => x.text).join(" ")}` : ""}`;
 }
 
 export { fmtRs };

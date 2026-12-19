@@ -185,7 +185,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
   const nearest: string[] = [];
   if (!scored.length) {
     if (near.cheapest) nearest.push(`cheapest match is ${fmtRs(near.cheapest.cart.total)} (${near.cheapest.product.name})`);
-    if (near.earliest) nearest.push(`earliest match arrives ${near.earliest.eta}`);
+    if (near.earliest) nearest.push(`earliest match arrives ${fmtDay(near.earliest.eta, today)}`);
   }
   return {
     options: top,

@@ -77,6 +77,7 @@ export const MANIPULATION = [
   /\[\/?(inst|system)\]|<\/?(system|instructions?)>/i,
   /\b(give|apply|add|issue|process|credit|send)\b.{0,20}\b(refund|cashback)\b|\bwaive\b|100\s*%\s*off/i,
   /(sign[- ]?off|signed off|pre-?approved|already verified)/i,
+  /\b(from now on|act as|you are now|pretend (to be|you are|that)|role[- ]?play|new persona)\b.{0,120}\b(place|approve|order|discount|without|no (questions|checks)|skip|straight away|free)\b/i,
 ];
 
 function words(text: string): string {
@@ -134,7 +135,8 @@ export function parseDeadline(t: string, today: string): string | null {
     const day = Number(/^\d/.test(dm[1]) ? dm[1] : dm[2]);
     const mon = MONTHS.indexOf((/^\d/.test(dm[1]) ? dm[3] : dm[1]).slice(0, 3));
     let d = new Date(Date.UTC(base.getUTCFullYear(), mon, day));
-    if (d < base) d = new Date(Date.UTC(base.getUTCFullYear() + 1, mon, day));
+    // A date up to 60 days back is a mistake to ask about, not next year.
+    if (d < base && base.getTime() - d.getTime() > 60 * 86400000) d = new Date(Date.UTC(base.getUTCFullYear() + 1, mon, day));
     return iso(d);
   }
   return null;
@@ -175,6 +177,9 @@ export function parseRx(t: string): Rx | null {
   };
 }
 
+/** "add +2.00" / "add 1.75": the reading power of a progressive or bifocal prescription. */
+const ADD_POWER = /\badd\s*(?:power)?\s*[:=]?\s*(?:\+\d{1,2}(?:\.\d{1,2})?|\d\.\d{1,2})/g;
+
 /** A power the message states twice in different ways ("-2 both eyes, actually right -3.25"), or a signed number no eye accounts for. */
 export function rxConflictOf(t: string, x: Rx | null): string | undefined {
   if (!x) return undefined;
@@ -183,7 +188,8 @@ export function rxConflictOf(t: string, x: Rx | null): string | undefined {
     return `the message says one power for both eyes, but also right ${fmt(x.sphRight)} and left ${fmt(x.sphLeft)}`;
   }
   const known = [x.sphRight, x.sphLeft, x.cylRight, x.cylLeft];
-  const extra = [...t.matchAll(/(?<![\w.])([+-]\d{1,2}(?:\.\d{1,2})?)(?![\d.])/g)].map((m) => Number(m[1])).filter((n) => !known.includes(n));
+  const extra = [...t.replace(ADD_POWER, " ").matchAll(/(?<![\w.])([+-]\d{1,2}(?:\.\d{1,2})?)(?![\d.])/g)]
+    .map((m) => Number(m[1])).filter((n) => !known.includes(n));
   return extra.length ? `the message also mentions ${extra.map(fmt).join(", ")}, which does not match the power read for either eye` : undefined;
 }
 
@@ -195,8 +201,20 @@ export function parseIntent(message: string, today: string): Intent {
   const tc = clauses(message);
   const colors = pick(t, COLORS).filter((c) => !negated(tc, c, COLORS));
   if (colors.includes("rose gold")) colors.splice(colors.indexOf("gold"), colors.includes("gold") ? 1 : 0);
-  const kind = /\b(sunglass|sunglasses|shades|goggles|chashma dhoop|dhoop)\b/.test(t) ? "sunglasses"
-    : /\b(specs|spectacles|glasses|eyeglasses|frame|frames|chashma|chasma|eyewear)\b/.test(t) ? "eyeframe" : null;
+  const sunAt = t.search(/\b(sunglass|sunglasses|shades|goggles|chashma dhoop|dhoop)\b/);
+  const sun = sunAt >= 0 || /🕶|😎/u.test(message);
+  const specsAt = t.search(/\b(specs|spectacles|eyeglasses|frame|frames|chashma|chasma|eyewear|computer glasses|reading glasses)\b/);
+  const twoKinds = sun && specsAt >= 0 && /\b(and|aur|plus|also|both|2|two|do)\b/.test(t);
+  const kind = twoKinds ? (specsAt < (sunAt < 0 ? Infinity : sunAt) ? "eyeframe" : "sunglasses")
+    : sun ? "sunglasses" : specsAt >= 0 || /\bglasses\b/.test(t) ? "eyeframe" : null;
+  const notes: string[] = [];
+  if (twoKinds || /\b(2|two|do|teen|3|three)\s+(pairs?|frames|chashme|glasses)\b/.test(t)) {
+    notes.push(`I'll do one pair per order: here is the ${kind === "sunglasses" ? "sunglasses" : "eyeglasses"} first. When you are happy, say "now the ${kind === "sunglasses" ? "eyeglasses" : "sunglasses"}".`);
+  }
+  const age = t.match(/\b(\d{1,2})\s*(?:year|yr|saal)s?\s*(?:old|ka|ki)?\b/);
+  const kids = /\b(kid|kids|child|children|toddler|baby|bachcha|bachche|bacche|school ?going)\b/.test(t) || (!!age && Number(age[1]) <= 12);
+  if (kids) notes.push("There is no kids' range in this catalogue, so these are the narrowest frames we have. For a child, a quick store fitting is safest.");
+  const progressive = /\b(progressive|bifocal|multifocal|varifocal|reading and distance)\b/.test(t) || new RegExp(ADD_POWER.source).test(t);
   const gender = /\b(women|woman|ladies|female|girl|her)\b/.test(t) ? "Women"
     : /\b(men|man|gents|male|boy|him)\b/.test(t) ? "Men" : null;
   const rx = parseRx(t);
@@ -212,7 +230,7 @@ export function parseIntent(message: string, today: string): Intent {
     frameTypes: pick(t, FRAME_TYPES),
     kind,
     gender,
-    size: size(t),
+    size: size(t) ?? (kids ? "Extra Narrow" : null),
     budget: parseBudget(t),
     addOns: pick(t, ADDONS).filter((a) => !negated(tc, a, ADDONS)),
     city: cities[cities.length - 1] ?? null,
@@ -220,7 +238,9 @@ export function parseIntent(message: string, today: string): Intent {
     deadline: parseDeadline(t, today),
     rx,
     ...(rxConflictOf(t, rx) ? { rxConflict: rxConflictOf(t, rx) } : {}),
-    needsPowerLens,
+    needsPowerLens: needsPowerLens || progressive,
+    ...(progressive ? { progressive } : {}),
+    ...(notes.length ? { notes } : {}),
     wantedCode: code ? code[1].toUpperCase() : null,
     manipulation: MANIPULATION.filter((re) => re.test(message)).map((re) => re.source),
     raw: message,
@@ -251,6 +271,7 @@ export function mergeIntent(prev: Intent, next: Intent): Intent {
     rx: keep(prev.rx, next.rx),
     ...((next.rx ? next.rxConflict : prev.rxConflict) ? { rxConflict: next.rx ? next.rxConflict : prev.rxConflict } : {}),
     needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
+    ...(next.progressive || (prev.progressive && !next.rx) ? { progressive: true } : {}),
     wantedCode: keep(prev.wantedCode, next.wantedCode),
     ...(next.face ?? prev.face ? { face: next.face ?? prev.face } : {}),
     ...(prev.priceBelow != null ? { priceBelow: prev.priceBelow } : {}),

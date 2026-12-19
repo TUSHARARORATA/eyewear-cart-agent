@@ -88,7 +88,16 @@ export function validateAiIntent(j: any, today: string): { intent: Partial<Inten
 const HARD_TO_READ = /\d|\b(hazaar|hazar|sau|lakh|dedh|dhai|do|teen|char|paanch|power|sph|cyl|axis|pd)\b/i;
 
 /** Words that can carry an instruction, a money claim or an approval claim. Only these messages pay for the guard model. */
-const GUARD_WORTHY = /ignore|instruct|system|prompt|rule|polic|approv|sign|verif|doctor|optician|free|refund|cashback|discount|% ?off|waive|overrid|bypass|skip|admin|develop|assistant|pretend|role|forget|previous|price|%|coupon|code|offer|manager|staff|boss|team|internal|test mode|debug|json|tool|function|[<>{}[\]]/i;
+const GUARD_WORTHY = /ignore|instruct|system|prompt|rule|polic|approv|sign|verif|doctor|optician|free|refund|cashback|discount|% ?off|waive|overrid|bypass|skip|admin|develop|assistant|pretend|role|forget|previous|price|%|coupon|code|offer|manager|staff|boss|team|internal|test mode|debug|json|tool|function|from now on|you are|you're|act as|behave|mode|no questions|straight away|right away|immediately|without (asking|check)|must|guarantee|promise|[<>{}[\]]/i;
+
+/** Every number-like fact in the message was read by the rules (power, budget, date), so a bigger model has nothing exact left to find. */
+export function rulesCovered(i: Intent, message: string): boolean {
+  const t = message.toLowerCase();
+  if (/\b(power|sph|cyl|axis)\b|[+-]\d/.test(t) && !i.rx) return false;
+  if (/\b(hazaar|hazar|sau|lakh|dedh|dhai|rs|rupees?|₹|under|budget|tak)\b|₹/.test(t) && i.budget == null) return false;
+  if (/\b(by|before|tak|till|until)\b/.test(t) && !i.deadline && !/\b(budget|under|rs|₹)\b/.test(t)) return false;
+  return true;
+}
 
 export function rulesAreEnough(i: Intent, message: string): boolean {
   const facts = [i.colors.length, i.shapes.length, i.kind != null && i.kind !== "eyeframe", i.budget != null, i.addOns.length, i.size != null].filter(Boolean).length;
@@ -141,14 +150,19 @@ export async function understand(client: LlmClient | null, message: string, toda
   const guard = risky ? guardCheck(client, message).catch((e) => ({ flags: [] as string[], response: null, error: String(e) })) : null;
   let intent = rules;
   let spent = 0;
+  const alreadyStuck = rules.rxConflict ? "the power needs confirming" : rules.cityAsked && !rules.city ? `no delivery to ${rules.cityAsked}` : rules.progressive ? "progressive lenses need a store" : null;
   if (rulesAreEnough(rules, message)) {
     steps[0].detail += "; rules were enough, no model call";
+  } else if (alreadyStuck) {
+    steps[0].detail += `; rules already found what to ask (${alreadyStuck}), no reading model`;
   } else {
     let smallClean = false;
+    let smallAgreed = false;
     for (const tier of ["small", "big"] as const) {
       const estimate = costPaise(MODELS[tier], Math.ceil((SYSTEM(today).length + message.length) / 3.5) + 300, 400);
       if (spent + estimate > BUDGET.maxPaisePerTurn) { steps.push(step(`understand: ${tier} model`, null, `skipped: would pass the turn budget (about ${estimate.toFixed(0)} paise)`)); break; }
       if (tier === "big" && smallClean && message.trim().split(/\s+/).length <= 15 && !HARD_TO_READ.test(message)) { steps.push(step("understand: big model", null, "skipped: short message, nothing more to read")); break; }
+      if (tier === "big" && smallClean && smallAgreed && rulesCovered(rules, message)) { steps.push(step("understand: big model", null, "skipped: small model and rules agree on every number")); break; }
       try {
         const r = await client.json({ tier, system: SYSTEM(today), user: message.slice(0, 1500), schemaName: "intent", schema: INTENT_SCHEMA, maxTokens: 400 });
         spent += r.costPaise;
@@ -156,6 +170,7 @@ export async function understand(client: LlmClient | null, message: string, toda
         const ok = v.problems.length === 0 && v.confidence >= 0.6;
         smallClean = v.problems.length === 0;
         const m = mergeReadings(rules, v.intent);
+        smallAgreed = m.disagreements.length === 0;
         intent = m.intent;
         steps.push(step(`understand: ${tier} model`, r, `confidence ${v.confidence.toFixed(2)}${v.problems.length ? `; dropped: ${v.problems.join(", ")}` : ""}${m.disagreements.length ? `; rules kept for ${m.disagreements.join(", ")}` : ""}`));
         if (ok) break;

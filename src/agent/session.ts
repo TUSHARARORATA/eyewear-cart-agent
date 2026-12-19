@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Catalog, Face, GateResult, Intent, fmtDay, fmtRs } from "../types.js";
 import { parseIntent } from "../intent/parse.js";
-import { compareReply, pickReply, refineOf } from "./refine.js";
+import { SERVICE_REPLY, compareReply, pickReply, refineOf, serviceOf } from "./refine.js";
 import { Turn, runTurn, runTurnAI } from "./agent.js";
 import { LlmClient } from "../ai/llm.js";
 import { Customer } from "../data/customers.js";
@@ -9,7 +9,7 @@ import { evaluate } from "../gate/gate.js";
 import { Option } from "../cart/build.js";
 
 /** Codes the shopper can answer themselves; anything else risky goes to an optician or store lead. */
-export const SHOPPER_CODES = new Set(["city_missing", "rx_missing", "rx_axis_missing", "rx_axis_invalid", "rx_conflict", "pd_implausible", "size_unknown"]);
+export const SHOPPER_CODES = new Set(["city_missing", "rx_missing", "rx_axis_missing", "rx_axis_invalid", "rx_conflict", "deadline_past", "pd_implausible", "size_unknown"]);
 
 export interface Order {
   id: string;
@@ -23,13 +23,13 @@ export interface Order {
   at: string;
 }
 
-interface Session { id: string; intent?: Intent; turns: Turn[] }
+interface Session { id: string; intent?: Intent; turns: Turn[]; customer?: Customer }
 
 const MAX_SESSIONS = 5000;
 const sessions = new Map<string, Session>();
 export const orders: Order[] = [];
 /** One order per quote: a double tap or a retried request returns the same order. */
-const placedFor = new WeakMap<Turn, Order>();
+const placedFor = new WeakMap<Option, Order>();
 
 export function session(id?: string): Session {
   const key = id && sessions.has(id) ? id : id ?? randomUUID();
@@ -44,8 +44,20 @@ export function session(id?: string): Session {
 
 export async function chat(cat: Catalog, client: LlmClient | null, sessionId: string | undefined, message: string, today: string, customer?: Customer, face?: Face): Promise<Turn & { sessionId: string }> {
   const s = session(sessionId);
+  if (customer) s.customer = customer;
   const last = s.turns.at(-1);
   const said = parseIntent(message, today);
+  const svc = serviceOf(message);
+  if (svc && !said.city && !said.colors.length && !said.shapes.length && said.budget == null) {
+    const reply = SERVICE_REPLY[svc];
+    const flagged = said.manipulation.length ? `; trick phrases noted: ${said.manipulation.length}` : "";
+    const t: Turn = {
+      ...(last ?? emptyTurn(said)), reply, questions: [], heldForReview: undefined, blockedBy: undefined, suggestions: svc === "after_sales" ? ["Use my camera to find frames that suit my face"] : ["Suggest frames that suit my face"],
+      trace: [{ step: `service: ${svc} (code)`, ms: 0, costPaise: 0, detail: `not a shopping request; answered without search or model${flagged}` }], totalMs: 0, costPaise: 0,
+    };
+    s.turns.push(t);
+    return { ...t, sessionId: s.id };
+  }
   const r = last?.options.length && s.intent && said.manipulation.length === 0 ? refineOf(message) : null;
   if (last && (r === "compare" || r === "pick")) {
     const hasCity = !!last.intent.city;
@@ -73,11 +85,16 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
   }
   const changed = before ? changes(before, t.intent) : "";
   if (changed) t.reply = `Changed: ${changed}. ${t.reply}`;
+  if (said.notes?.length) t.reply = `${said.notes.join(" ")} ${t.reply}`;
   if (priced) t.trace.unshift({ step: `stylist: ${r} than ${fmtRs(priced.cart.total)} (code)`, ms: 0, costPaise: 0, detail: "price window set from the cart on screen" });
   s.intent = t.intent;
   s.turns.push(t);
   return { ...t, sessionId: s.id };
 }
+
+const emptyTurn = (intent: Intent): Turn => ({
+  intent, questions: [], options: [], chosen: null, reply: "", suggestions: [], build: { misses: [], nearest: [], considered: 0 }, trace: [], totalMs: 0, costPaise: 0,
+});
 
 /** What a follow-up changed, in the shopper's words: "colour to blue, city to Mumbai". */
 export function changes(a: Intent, b: Intent): string {
@@ -106,16 +123,25 @@ export function confirm(cat: Catalog, sessionId: string, index: number, today: s
   const t = s?.turns.at(-1);
   const opt = t?.options[index];
   if (!s || !t || !opt) return { error: "nothing to confirm" };
-  const already = placedFor.get(t);
+  const already = placedFor.get(opt);
   if (already && already.status !== "rejected") return already;
   const gate = evaluate(t.intent, opt.cart, cat, today);
   const needsReview = gate.decision === "ask" && gate.codes.some((c) => !SHOPPER_CODES.has(c));
   const status: Order["status"] = gate.decision === "approve" ? "placed" : needsReview ? "waiting_approval" : "rejected";
   const order: Order = { id: `ORD-${orders.length + 1001}`, sessionId, option: opt, intent: t.intent, gate, status, at: new Date().toISOString() };
-  if (status === "placed") reserve(cat, opt);
+  if (status === "placed") { reserve(cat, opt); rememberOrder(s.customer, order, today); }
   orders.push(order);
-  placedFor.set(t, order);
+  placedFor.set(opt, order);
   return order;
+}
+
+/** A placed order joins the shopper's history, so the next chat can say "same power as last time". */
+export function rememberOrder(c: Customer | undefined, o: Order, today: string): void {
+  if (!c) return;
+  const p = o.option.product;
+  c.purchases.unshift({ date: today, productId: p.id, shape: p.shape, color: p.color, size: p.size });
+  if (o.intent.rx && !o.intent.rxFrom) c.lastRx = { rx: o.intent.rx, date: today };
+  if (o.intent.city) c.city = o.intent.city;
 }
 
 function reserve(cat: Catalog, opt: Option) {
@@ -134,6 +160,6 @@ export function review(cat: Catalog, id: string, action: "approve" | "reject", r
   o.status = action === "approve" ? "placed" : "rejected";
   o.reviewer = reviewer;
   o.gate = gate;
-  if (o.status === "placed") reserve(cat, o.option);
+  if (o.status === "placed") { reserve(cat, o.option); rememberOrder(sessions.get(o.sessionId)?.customer, o, today); }
   return o;
 }

@@ -82,6 +82,9 @@ const delivery: Check = ({ intent, cart, cat, today }) => {
     return r("delivery", "violation", "city_not_served", `we do not deliver to ${intent.cityAsked} yet`, `pick a city with a Lenskart store, like ${NEAR_CITY_HINT}`);
   }
   if (!intent.city) return r("delivery", "unknown", "city_missing", "no delivery city given", "tell us the city");
+  if (intent.deadline && intent.deadline < today) {
+    return r("delivery", "unknown", "deadline_past", `${fmtDay(intent.deadline)} has already passed`, "tell me the date you need them by");
+  }
   if (cart.city.toLowerCase() !== intent.city.toLowerCase()) {
     return r("delivery", "violation", "wrong_city", `cart ships to ${cart.city}, you asked for ${intent.city}`);
   }
@@ -94,10 +97,10 @@ const delivery: Check = ({ intent, cart, cat, today }) => {
   }
   if (eta !== cart.etaDate) return r("delivery", "violation", "eta_mismatch", `promised ${cart.etaDate}, rules give ${eta}`);
   if (intent.deadline && eta > intent.deadline) {
-    return r("delivery", "violation", "late_delivery", `arrives ${eta}, after your date ${intent.deadline}`,
-      `earliest is ${eta}; a later date or a frame in stock in ${intent.city} would work`);
+    return r("delivery", "violation", "late_delivery", `arrives ${fmtDay(eta)}, after your date ${fmtDay(intent.deadline)}`,
+      `earliest is ${fmtDay(eta)}; a later date or a frame in stock in ${intent.city} would work`);
   }
-  return r("delivery", "pass", "on_time", intent.deadline ? `arrives ${eta}, by ${intent.deadline}` : `arrives ${eta}`);
+  return r("delivery", "pass", "on_time", intent.deadline ? `arrives ${fmtDay(eta)}, by ${fmtDay(intent.deadline)}` : `arrives ${fmtDay(eta)}`);
 };
 
 const matches: Check = ({ intent, cart, cat }) => {
@@ -171,6 +174,10 @@ const lens: Check = ({ intent, cart, cat }) => {
 };
 
 const rx: Check = ({ intent, today }) => {
+  if (intent.progressive) {
+    return r("rx", "violation", "progressive_in_store", "progressive and bifocal lenses need a fitting in a Lenskart store; the online lens list here is single vision",
+      "book a store visit for the lenses; I can still show you frames now");
+  }
   const x = intent.rx;
   if (!x) return r("rx", intent.needsPowerLens ? "unknown" : "not_applicable", intent.needsPowerLens ? "rx_missing" : "no_rx",
     intent.needsPowerLens ? "power lenses need your prescription" : "no prescription needed", "share your prescription");
@@ -200,7 +207,7 @@ const rx: Check = ({ intent, today }) => {
 
 /** Prescription problems the shopper must fix before any cart is worth building. */
 export function rxBlockers(intent: Intent, today: string): CheckResult[] {
-  if (!intent.rx) return [];
+  if (!intent.rx && !intent.progressive) return [];
   return ([] as CheckResult[]).concat(rx({ intent, today } as Parameters<Check>[0])).filter((c) => c.verdict === "violation" || c.verdict === "unknown");
 }
 

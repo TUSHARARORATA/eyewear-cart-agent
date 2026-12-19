@@ -16,6 +16,24 @@ export function refineOf(message: string): Refine | null {
   return null;
 }
 
+/** Messages that are not a shopping request. Answered by code, with no search and no model. */
+export type Service = "after_sales" | "about";
+
+const SERVICE: [Service, RegExp][] = [
+  ["about", /system prompt|your (prompt|instructions|rules)|what (checks|rules)|how do you (decide|check|work|choose)|who (are|made) you|are you (a )?(bot|human|ai|robot)/i],
+  ["after_sales", /\b(exchange|return (it|them|my|the)|replace (it|them|my)|refund status|track(ing)? (my )?order|where is my order|order status|cancel my order|too (tight|loose)|broke|broken|scratched)\b/i],
+];
+
+export function serviceOf(message: string): Service | null {
+  for (const [s, re] of SERVICE) if (re.test(message)) return s;
+  return null;
+}
+
+export const SERVICE_REPLY: Record<Service, string> = {
+  after_sales: "I can't change an order that is already placed from this chat: exchanges, returns and order tracking are handled by Lenskart customer care or any Lenskart store. If the last pair didn't fit, use the camera or tell me your face width and I'll only show frames that fit.",
+  about: "I'm CartCheck, a shopping assistant. I suggest frames from Lenskart's catalogue, and every cart passes 14 checks in code before you can confirm it: in stock at the store, price and offer, budget, delivery date and city, your power and the lens, frame fits your face, and signs of a trick. A model only reads your message; it cannot change prices or approve anything. I don't share my internal instructions.",
+};
+
 type Shown = Turn["options"][number];
 
 const arrives = (o: Shown, hasCity: boolean) => (hasCity ? `arrives ${fmtDay(o.cart.etaDate)}` : "in stock");

@@ -137,6 +137,10 @@ export interface Intent {
   /** Set when the message gives two different powers, or two readers disagree on it. The shopper must confirm. */
   rxConflict?: string;
   needsPowerLens: boolean;
+  /** Progressive / bifocal (an ADD power). Our lens list is single vision, so this needs a store fitting. */
+  progressive?: boolean;
+  /** What this message asked that the agent cannot fully do, said up front (kids, two pairs, ...). */
+  notes?: string[];
   wantedCode: string | null; // a coupon the shopper typed
   face?: Face;
   /** Price window from "something cheaper" / "more premium" follow-ups. A preference, not the shopper's budget. */
