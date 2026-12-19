@@ -113,6 +113,13 @@ describe("salesman", () => {
     expect(salesman(cat, t.intent, t.chosen).suggestions).not.toContain("Add blue-cut lenses");
   });
 
+  it("does not suggest the shape the shopper is already looking at", () => {
+    const cat = styledCatalog();
+    const t = runTurn(cat, "frames under 3000 to Pune", TODAY, undefined, undefined, roundFace);
+    const shown = t.chosen!.product.shape.toLowerCase();
+    expect(t.suggestions.map((s) => s.toLowerCase())).not.toContain(`show ${shown} frames`);
+  });
+
   it("every suggestion is a request the agent understands", () => {
     const cat = styledCatalog();
     const t = runTurn(cat, "frames under 3000 to Pune", TODAY, undefined, undefined, roundFace);

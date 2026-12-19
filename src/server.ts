@@ -19,6 +19,7 @@ const today = () => process.env.TODAY ?? new Date().toISOString().slice(0, 10);
 const CAPTURED = "evals/captured.json";
 
 app.get("/", (c) => c.html(readFileSync("public/index.html", "utf8")));
+app.get("/face.js", (c) => c.body(readFileSync("public/face.js", "utf8"), 200, { "content-type": "text/javascript; charset=utf-8" }));
 
 app.get("/api/info", (c) => c.json({
   products: cat.products.length, stores: cat.stores.length - 1, source: cat.source, today: today(),

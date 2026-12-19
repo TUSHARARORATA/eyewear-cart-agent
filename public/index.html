@@ -44,6 +44,18 @@
   .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; }
   code { background:#eef0f6; padding:1px 4px; border-radius:4px; }
   .sr { position:absolute; left:-9999px; }
+  .side { display:grid; gap:16px; align-content:start; }
+  #stage { position:relative; margin:8px 0; }
+  #tryon { display:block; width:100%; max-height:460px; object-fit:contain; border-radius:10px; background:#111; transform:scaleX(-1); }
+  #stage.photo #tryon { transform:none; }
+  #tryname { position:absolute; left:8px; bottom:8px; background:rgba(15,27,61,.85); color:#fff; padding:2px 8px; border-radius:6px; font-size:14px; }
+  #tryname:empty { display:none; }
+  .facegrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; }
+  .facegrid label { font-size:14px; color:var(--muted); display:grid; gap:2px; }
+  select, .facegrid input { padding:6px; border:1px solid #8892ad; border-radius:6px; font:inherit; background:#fff; }
+  .why { color:var(--ok); font-size:14px; margin:2px 0; }
+  .opt .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  #sugg:empty { display:none; }
 </style>
 </head>
 <body>
@@ -65,6 +77,7 @@
         <select id="who"><option value="">New shopper (no history)</option></select>
         <span id="whonote" class="muted"></span></p>
       <div id="log" aria-live="polite" aria-label="Conversation"></div>
+      <div class="chips" id="sugg" aria-label="Suggested next steps"></div>
       <div class="chips" aria-label="Examples">
         <button data-say="black rectangle frames for a wide face, under Rs 2,000, blue-cut lenses, delivered to Pune by Friday">Brief example</button>
         <button data-say="kaala gol chashma 1500 ke andar bangalore kal tak">Hinglish</button>
@@ -80,10 +93,30 @@
       </form>
       <p class="muted"><button class="ghost" id="newchat" type="button">New chat</button> <button class="ghost" id="capture" type="button">Wrong answer? Save as a test</button> Payment: cash on delivery only. Nothing is ordered until you confirm.</p>
     </div>
+    <div class="side">
+    <div class="card" id="facecard">
+      <h2>Your face (stylist)</h2>
+      <p class="muted">Open the camera or upload a selfie. Your face is read on this device; only the shape, tone and width are sent.</p>
+      <p><button class="primary" type="button" id="camon">Open camera</button>
+        <label class="ghost" style="display:inline-block;cursor:pointer;border:1px solid var(--brand);border-radius:8px;padding:8px 12px;color:var(--brand)">Upload selfie<input type="file" id="selfie" accept="image/*" class="sr"></label>
+        <button class="ghost" type="button" id="tellme">I'll tell you</button></p>
+      <div id="stage" hidden><canvas id="tryon" aria-label="Camera view with the selected frame drawn on your face"></canvas><span id="tryname"></span></div>
+      <p id="facenote" class="muted" aria-live="polite"></p>
+      <div id="faceform" hidden>
+        <div class="facegrid">
+          <label>Face shape<select id="f-shape"><option value="">-</option><option>Oval</option><option>Round</option><option>Square</option><option>Heart</option><option>Oblong</option></select></label>
+          <label>Skin tone<select id="f-skin"><option value="">-</option><option>Wheatish Fair</option><option>Wheatish</option><option>Wheatish Brown</option><option>Brown</option><option>Dark Brown</option><option>Very Dark</option></select></label>
+          <label>Shopping for<select id="f-gender"><option value="">Anyone</option><option value="female">Women's</option><option value="male">Men's</option></select></label>
+          <label>Face width (mm)<input id="f-width" type="number" min="115" max="165" step="1"></label>
+        </div>
+        <p><button class="primary" type="button" id="faceuse">Use my face for picks</button> <span id="faceon" class="muted"></span></p>
+      </div>
+    </div>
     <div class="card">
       <h2>Carts that pass the checks</h2>
       <div id="opts" class="opts"><p class="muted">Ask for something to see carts.</p></div>
       <div id="result" aria-live="polite"></div>
+    </div>
     </div>
   </div>
 </section>
@@ -129,7 +162,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
 const rs = (p) => "Rs " + (p / 100).toLocaleString("en-IN");
-let sessionId = null, last = null;
+let sessionId = null, last = null, face = null;
 
 document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("nav button").forEach((x) => x.setAttribute("aria-selected", x === b));
@@ -150,13 +183,37 @@ async function api(path, body) {
 async function send(text) {
   if (!text.trim()) return;
   say("me", text);
-  const t = await api("/api/chat", { sessionId, message: text, customerId: $("#who").value || undefined });
+  const t = await api("/api/chat", { sessionId, message: text, customerId: $("#who").value || undefined, face: face || undefined });
   if (t.error) return say("bot", t.error);
   sessionId = t.sessionId; last = t;
   say("bot", t.reply);
+  $("#sugg").innerHTML = (t.suggestions || []).map((s) => `<button type="button" data-sugg="${esc(s)}">${esc(s)}</button>`).join("");
   renderOptions(t); renderTrace(t);
+  if (t.options[0]) tryOn(0);
   return t;
 }
+
+$("#sugg").onclick = (e) => {
+  const s = e.target.dataset?.sugg; if (!s) return;
+  if (/camera/i.test(s)) { $("#camon").click(); $("#facecard").scrollIntoView({ behavior: "smooth" }); return; }
+  send(s);
+};
+
+function tryOn(i) {
+  const o = last?.options[i]; if (!o || !window.cartFace) return;
+  window.cartFace.tryOn(o.product.imageUrl, o.product.frameWidthMm, o.product.name);
+}
+
+$("#camon").onclick = () => { window.faceFrom = "camera"; $("#stage").classList.remove("photo"); window.cartFace?.startCamera().then(() => last?.options[0] && tryOn(0)); };
+$("#selfie").onchange = (e) => { const f = e.target.files[0]; if (!f) return; window.faceFrom = "camera"; $("#stage").classList.add("photo"); window.cartFace?.fromPhoto(f).then(() => last?.options[0] && tryOn(0)); };
+$("#tellme").onclick = () => { window.faceFrom = "told us"; $("#faceform").hidden = false; $("#facenote").textContent = "Pick your face shape (and width if you know it from a past fitting)."; $("#f-shape").focus(); };
+$("#faceuse").onclick = () => {
+  face = window.cartFace?.currentFace() ?? ($("#f-shape").value ? { shape: $("#f-shape").value, skinTone: $("#f-skin").value || null, gender: $("#f-gender").value || null, widthMm: Number($("#f-width").value) || null, from: window.faceFrom || "told us" } : null);
+  if (!face) { $("#faceon").textContent = "Pick a face shape first."; return; }
+  const w = face.widthMm;
+  $("#faceon").textContent = `Using: ${face.shape} face${w ? `, frames ${w - 5}-${w + 5} mm fit` : ""}.`;
+  send(last ? "show frames that suit my face" : "suggest frames that suit my face");
+};
 
 function renderOptions(t) {
   $("#result").innerHTML = "";
@@ -167,14 +224,17 @@ function renderOptions(t) {
       <div>
         <strong>${esc(o.product.name)}</strong><br>
         <span class="badge ${o.gate.decision}">${o.gate.decision === "approve" ? "passes every check" : o.gate.decision === "ask" ? "needs confirmation" : "blocked"}</span>
-        <span>${rs(o.cart.total)}</span>
-        <div class="muted">${esc(o.reason)}</div>
-        <button class="primary" data-confirm="${i}" ${o.gate.decision === "decline" ? "disabled" : ""}>Confirm (cash on delivery)</button>
+        <span>${rs(o.cart.total)}</span>${o.product.frameWidthMm ? ` <span class="muted">${o.product.frameWidthMm} mm wide</span>` : ""}
+        ${o.style?.why ? `<div class="why">${esc(o.style.why)}</div>` : ""}
+        <div class="muted">${esc(o.style?.why ? o.reason.replace(o.style.why + ", ", "") : o.reason)}</div>
+        <div class="btns"><button class="ghost" data-try="${i}">Try on</button>
+        <button class="primary" data-confirm="${i}" ${o.gate.decision === "decline" ? "disabled" : ""}>Confirm (cash on delivery)</button></div>
       </div>
     </div>`).join("");
 }
 
 $("#opts").onclick = async (e) => {
+  if (e.target.dataset?.try != null) { tryOn(Number(e.target.dataset.try)); if ($("#stage").hidden) $("#facecard").scrollIntoView({ behavior: "smooth" }); return; }
   const i = e.target.dataset?.confirm; if (i == null) return;
   const o = await api("/api/confirm", { sessionId, index: Number(i) });
   const cls = o.status === "placed" ? "approve" : o.status === "waiting_approval" ? "ask" : "decline";
@@ -214,7 +274,7 @@ $("#queue").onclick = async (e) => {
 
 $("#ask").onsubmit = (e) => { e.preventDefault(); const v = $("#q").value; $("#q").value = ""; send(v); };
 document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => send(b.dataset.say));
-$("#newchat").onclick = () => { sessionId = null; $("#log").innerHTML = ""; $("#opts").innerHTML = ""; $("#result").innerHTML = ""; };
+$("#newchat").onclick = () => { sessionId = null; last = null; $("#log").innerHTML = ""; $("#opts").innerHTML = ""; $("#result").innerHTML = ""; $("#sugg").innerHTML = ""; };
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (Rec) {
@@ -258,13 +318,19 @@ $("#capture").onclick = async () => {
   say("bot", `Saved as test case ${r.count}. It runs with every test run from now on.`);
 };
 api("/api/customers").then((cs) => {
-  for (const c of cs) { const o = document.createElement("option"); o.value = c.id; o.textContent = `${c.name} (${c.orders} past orders)`; o.dataset.note = `last prescription ${c.lastRxDate}, usual size ${c.usualSize ?? "-"}`; $("#who").appendChild(o); }
+  for (const c of cs) {
+    const o = document.createElement("option"); o.value = c.id;
+    o.textContent = `${c.name}${c.face ? `, ${c.face.shape.toLowerCase()} face` : ""} (${c.orders} past orders)`;
+    o.dataset.note = `${c.city ? c.city + ", " : ""}last prescription ${c.lastRxDate}${c.face?.widthMm ? `, face ${c.face.widthMm} mm from Lenskart's face scan` : `, usual size ${c.usualSize ?? "-"}`}`;
+    $("#who").appendChild(o);
+  }
 });
-$("#who").onchange = () => { $("#whonote").textContent = $("#who").selectedOptions[0].dataset.note ?? ""; $("#newchat").click(); };
+$("#who").onchange = () => { $("#whonote").textContent = $("#who").selectedOptions[0].dataset.note ?? ""; face = null; $("#faceon").textContent = ""; $("#newchat").click(); };
 $("#runeval").onclick = () => runEval("practice");
 $("#runcap").onclick = () => runEval("captured");
 api("/api/info").then((i) => {
   $("#aistate").textContent = i.ai.on ? `AI reader on (${i.ai.models.small}, ${i.ai.models.big} when unsure).` : "AI reader off: rules only."; $("#config").textContent = `Data: ${i.products} products, ${i.stores} stores (${i.source}). Today: ${i.today}\n` + JSON.stringify(i.config, null, 1); });
 </script>
+<script type="module" src="/face.js"></script>
 </body>
 </html>

@@ -142,7 +142,8 @@ export function salesman(cat: Catalog, i: Intent, chosen: Turn["chosen"]): { lin
   if (i.face && chosen.style.rare && best.length) {
     lines.push(`Honest tip: ${best.slice(0, 2).join(" or ")} frames suit a ${i.face.shape.toLowerCase()} face better.`);
   }
-  for (const s of best.filter((s) => !i.shapes.includes(s)).slice(0, 2)) suggestions.push(`Show ${s} frames`);
+  const showing = [...i.shapes, chosen.product.shape.toLowerCase()];
+  for (const s of best.filter((s) => !showing.includes(s.toLowerCase())).slice(0, 2)) suggestions.push(`Show ${s} frames`);
   if (chosen.product.kind === "eyeframe" && !i.addOns.includes("blue-cut")) {
     const up = chooseLens(cat, chosen.product, { ...i, addOns: [...i.addOns, "blue-cut"] });
     const extra = up && up !== "none" ? up.price - (chosen.lens?.price ?? 0) : null;
