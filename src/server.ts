@@ -5,14 +5,16 @@ import { loadCatalog } from "./data/catalog.js";
 import { chat, confirm, orders, review } from "./agent/session.js";
 import { runEval } from "./eval/run.js";
 import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
-import { FACTORS } from "./cart/build.js";
+import { FACTORS, FACTORS_WITH_FACE } from "./cart/build.js";
+import { STYLE_WEIGHTS } from "./style/style.js";
+import { FIT_MM, faceFromInput } from "./style/face.js";
 import { MODELS, defaultClient } from "./ai/llm.js";
 import { loadCustomers } from "./data/customers.js";
 
 const app = new Hono();
 const cat = loadCatalog();
 const ai = defaultClient();
-const customers = loadCustomers();
+const customers = loadCustomers(cat.byId);
 const today = () => process.env.TODAY ?? new Date().toISOString().slice(0, 10);
 const CAPTURED = "evals/captured.json";
 
@@ -21,19 +23,30 @@ app.get("/", (c) => c.html(readFileSync("public/index.html", "utf8")));
 app.get("/api/info", (c) => c.json({
   products: cat.products.length, stores: cat.stores.length - 1, source: cat.source, today: today(),
   ai: ai ? { on: true, models: MODELS } : { on: false, why: "no OPENAI_API_KEY; running on rules" },
-  config: { CONCERN_WEIGHTS, ASK_THRESHOLD, RX_LIMITS, FACTORS },
+  config: { CONCERN_WEIGHTS, ASK_THRESHOLD, RX_LIMITS, FACTORS, FACTORS_WITH_FACE, STYLE_WEIGHTS, FIT_MM },
 }));
 
 app.post("/api/chat", async (c) => {
-  const { sessionId, message, customerId } = await c.req.json<{ sessionId?: string; message: string; customerId?: string }>();
+  const { sessionId, message, customerId, face } = await c.req.json<{ sessionId?: string; message: string; customerId?: string; face?: unknown }>();
   if (!message?.trim()) return c.json({ error: "empty message" }, 400);
-  return c.json(await chat(cat, ai, sessionId, message.slice(0, 2000), today(), customerId ? customers.get(customerId) : undefined));
+  return c.json(await chat(cat, ai, sessionId, message.slice(0, 2000), today(), customerId ? customers.get(customerId) : undefined, faceFromInput(face)));
 });
 
-/** A few returning shoppers (synthetic) to demo memory: most orders first. */
-app.get("/api/customers", (c) => c.json([...customers.values()].filter((x) => x.lastRx && x.lastRx.rx.sphRight !== 0)
-  .sort((a, b) => b.purchases.length - a.purchases.length).slice(0, 6)
-  .map((x) => ({ id: x.id, name: x.name, orders: x.purchases.length, lastRxDate: x.lastRx?.date, usualSize: x.usualSize }))));
+/** A few returning shoppers (synthetic) to demo memory and the stylist: one per face shape, most orders first. */
+const demoShoppers = (() => {
+  const all = [...customers.values()].filter((x) => x.lastRx && x.lastRx.rx.sphRight !== 0 && x.lastRx.rx.sphRight > -6)
+    .sort((a, b) => b.purchases.length - a.purchases.length || a.id.localeCompare(b.id));
+  const picked = new Map<string, (typeof all)[number]>();
+  for (const x of all) {
+    const k = `${x.face?.shape}|${x.face?.gender}`;
+    if (!picked.has(k)) picked.set(k, x);
+    if (picked.size >= 8) break;
+  }
+  return [...picked.values()];
+})();
+app.get("/api/customers", (c) => c.json(demoShoppers.map((x) => ({
+  id: x.id, name: x.name, orders: x.purchases.length, lastRxDate: x.lastRx?.date, usualSize: x.usualSize, city: x.city, face: x.face,
+}))));
 
 app.post("/api/confirm", async (c) => {
   const { sessionId, index } = await c.req.json<{ sessionId: string; index: number }>();

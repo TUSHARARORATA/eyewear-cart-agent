@@ -1,6 +1,7 @@
-import { Catalog, GateResult, Intent, fmtRs } from "../types.js";
+import { Catalog, Face, GateResult, Intent, fmtRs } from "../types.js";
 import { mergeIntent, parseIntent } from "../intent/parse.js";
-import { BuildResult, Option, buildCarts } from "../cart/build.js";
+import { BuildResult, Option, buildCarts, chooseLens } from "../cart/build.js";
+import { bestShapes } from "../style/style.js";
 import { evaluate, rxBlockers } from "../gate/gate.js";
 import { LlmClient } from "../ai/llm.js";
 import { understand } from "../ai/understand.js";
@@ -28,6 +29,8 @@ export interface Turn {
   chosen: (Option & { gate: GateResult }) | null;
   /** Plain answer for the shopper. */
   reply: string;
+  /** Quick replies the salesman offers next; each is a message the parser understands. */
+  suggestions: string[];
   /** A trick was found in the message: whatever happens, a person reviews it. */
   heldForReview?: boolean;
   /** Reason codes that stopped the turn before any cart was built. */
@@ -58,27 +61,32 @@ const timed = <T>(trace: Step[], step: string, fn: () => T, detail: (out: T) => 
 const intentSummary = (i: Intent) => JSON.stringify({ colors: i.colors, shapes: i.shapes, size: i.size, budget: i.budget, addOns: i.addOns, city: i.city, deadline: i.deadline, rx: !!i.rx, flags: i.manipulation.length });
 
 /** Rules-only turn: no network, same answer every time. Used by tests, evals and when there is no key. */
-export function runTurn(cat: Catalog, message: string, today: string, prev?: Intent, customer?: Customer): Turn {
+export function runTurn(cat: Catalog, message: string, today: string, prev?: Intent, customer?: Customer, face?: Face): Turn {
   const t0 = performance.now();
   const trace: Step[] = [];
   const read = timed(trace, "understand (rules)", () => {
     const now = parseIntent(message, today);
     return prev ? mergeIntent(prev, now) : now;
   }, intentSummary);
-  return decide(cat, remember(read, customer, message, trace), today, trace, t0);
+  return decide(cat, remember(read, customer, message, trace, face), today, trace, t0);
 }
 
 /** Turn with the AI reader and guard model when a client is given; falls back to rules inside `understand`. */
-export async function runTurnAI(cat: Catalog, client: LlmClient | null, message: string, today: string, prev?: Intent, customer?: Customer): Promise<Turn> {
+export async function runTurnAI(cat: Catalog, client: LlmClient | null, message: string, today: string, prev?: Intent, customer?: Customer, face?: Face): Promise<Turn> {
   const t0 = performance.now();
   const { intent: now, steps } = await understand(client, message, today);
   const read = prev ? mergeIntent(prev, now) : now;
   const trace: Step[] = [...steps];
   trace.push({ step: "understood as", ms: 0, costPaise: 0, detail: intentSummary(read) });
-  return decide(cat, remember(read, customer, message, trace), today, trace, t0);
+  return decide(cat, remember(read, customer, message, trace, face), today, trace, t0);
 }
 
-function remember(intent: Intent, customer: Customer | undefined, message: string, trace: Step[]): Intent {
+function remember(read: Intent, customer: Customer | undefined, message: string, trace: Step[], face?: Face): Intent {
+  let intent = read;
+  if (face) {
+    intent = { ...intent, face };
+    trace.push({ step: "face (camera)", ms: 0, costPaise: 0, detail: `${face.shape} face${face.skinTone ? `, ${face.skinTone}` : ""}${face.fitMinMm != null ? `, fits ${face.fitMinMm}-${face.fitMaxMm} mm` : ""}` });
+  }
   if (!customer) return intent;
   const m = recall(intent, customer, message);
   trace.push({ step: "memory: past orders", ms: 0, costPaise: 0, detail: m.notes.length ? `used ${m.notes.join("; ")}` : `${customer.purchases.length} past orders; nothing needed` });
@@ -96,7 +104,7 @@ function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: 
       : `Your prescription needs a fix before I can build a cart: ${why}. Please check the slip and type the power again.`;
     const totalMs = Math.round((performance.now() - t0) * 100) / 100;
     trace.push({ step: "reply", ms: 0, costPaise: 0, detail: text.slice(0, 120) });
-    return { intent, questions: hardNo ? [] : [{ field: "rx", text, options: ["I'll type it"] }], options: [], chosen: null, reply: text,
+    return { intent, questions: hardNo ? [] : [{ field: "rx", text, options: ["I'll type it"] }], options: [], chosen: null, reply: text, suggestions: [],
       blockedBy: rxIssues.map((c) => c.code), build: { misses: [], nearest: [], considered: 0 }, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0) };
   }
 
@@ -109,11 +117,43 @@ function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: 
 
   const chosen = options.find((o) => o.gate.decision === "approve") ?? options.find((o) => o.gate.decision === "ask") ?? null;
   const flagged = intent.manipulation.length > 0;
-  const reply = timed(trace, "reply", () => replyFor(intent, questions, chosen, build) + (flagged && !chosen ? " I ignored instructions written in your message; a staff member will review it." : ""), (r) => r.slice(0, 120));
+  const pitch = timed(trace, "stylist + salesman (code)", () => salesman(cat, intent, chosen), (p) => p.lines.join(" ").slice(0, 120) || "nothing to add");
+  const reply = timed(trace, "reply", () => replyFor(intent, questions, chosen, build)
+    + (pitch.lines.length ? ` ${pitch.lines.join(" ")}` : "")
+    + (flagged && !chosen ? " I ignored instructions written in your message; a staff member will review it." : ""), (r) => r.slice(0, 120));
 
   const totalMs = Math.round((performance.now() - t0) * 100) / 100;
-  return { intent, questions, options, chosen, reply, build, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0),
+  return { intent, questions, options, chosen, reply, suggestions: pitch.suggestions, build, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0),
     ...(flagged ? { heldForReview: true, blockedBy: ["manipulation_text"] } : {}) };
+}
+
+/**
+ * The salesman: an honest style tip, one add-on that still fits the budget, a follow-up, then
+ * "happy with this?". It only suggests; every suggestion is a new request that goes through the gate.
+ */
+export function salesman(cat: Catalog, i: Intent, chosen: Turn["chosen"]): { lines: string[]; suggestions: string[] } {
+  const lines: string[] = [];
+  const suggestions: string[] = [];
+  if (!chosen) {
+    if (!i.face) suggestions.push("Use my camera to find frames that suit my face");
+    return { lines, suggestions };
+  }
+  const best = i.face ? bestShapes(i.face) : [];
+  if (i.face && chosen.style.rare && best.length) {
+    lines.push(`Honest tip: ${best.slice(0, 2).join(" or ")} frames suit a ${i.face.shape.toLowerCase()} face better.`);
+  }
+  for (const s of best.filter((s) => !i.shapes.includes(s)).slice(0, 2)) suggestions.push(`Show ${s} frames`);
+  if (chosen.product.kind === "eyeframe" && !i.addOns.includes("blue-cut")) {
+    const up = chooseLens(cat, chosen.product, { ...i, addOns: [...i.addOns, "blue-cut"] });
+    const extra = up && up !== "none" ? up.price - (chosen.lens?.price ?? 0) : null;
+    if (extra != null && extra > 0 && (i.budget == null || chosen.cart.total + extra <= i.budget)) {
+      lines.push(`For screens, blue-cut lenses add ${fmtRs(extra)}${i.budget ? " and still fit your budget" : ""}.`);
+      suggestions.push("Add blue-cut lenses");
+    }
+  }
+  if (!i.face) suggestions.push("Use my camera to find frames that suit my face");
+  if (chosen.gate.decision === "approve") lines.push("Happy with this one? Tap Confirm, or tell me what to change.");
+  return { lines, suggestions: suggestions.slice(0, 3) };
 }
 
 function replyFor(i: Intent, q: Question[], chosen: Turn["chosen"], b: BuildResult): string {

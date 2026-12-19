@@ -25,6 +25,24 @@ export interface Product {
   imageUrl: string;
   /** Times bought in the purchase history; a popularity signal for ranking. */
   sold: number;
+  frameWidthMm?: number | null;
+  weightG?: number | null;
+  /** Lenskart has a virtual try-on for this frame. */
+  tryOn?: boolean;
+  /** Times returned as "didn't suit me". */
+  didntSuit?: number;
+}
+
+/** The shopper's face, from a saved face scan or the camera. Used to style and to check fit. */
+export interface Face {
+  shape: string; // Square, Round, Heart, Oblong, Oval
+  skinTone: string | null;
+  gender: "male" | "female" | null;
+  widthMm: number | null;
+  /** Frame widths that fit this face (Lenskart's +-5 mm window). */
+  fitMinMm: number | null;
+  fitMaxMm: number | null;
+  from: "face scan" | "camera" | "told us";
 }
 
 export interface Store {
@@ -75,6 +93,7 @@ export interface Catalog {
   products: Product[];
   byId: Map<string, Product>;
   stores: Store[];
+  storeById: Map<string, Store>;
   /** stock.get(productId)?.get(storeId) = units on hand. "warehouse" is a store id too. */
   stock: Map<string, Map<string, number>>;
   lenses: LensOption[];
@@ -101,6 +120,7 @@ export interface Intent {
   rxFrom?: string;
   needsPowerLens: boolean;
   wantedCode: string | null; // a coupon the shopper typed
+  face?: Face;
   manipulation: string[]; // trick phrases found
   raw: string;
 }

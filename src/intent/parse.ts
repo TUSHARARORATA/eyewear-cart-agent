@@ -51,6 +51,13 @@ export const CITIES: Record<string, string[]> = {
   Chennai: ["chennai", "madras"],
   Kolkata: ["kolkata", "calcutta"],
 };
+/** Cities with stores in the loaded catalogue; matched as whole words, longest names first. */
+export function registerCities(names: string[]): void {
+  for (const name of names) {
+    const known = Object.entries(CITIES).some(([k, alts]) => k === name || alts.includes(name.toLowerCase()));
+    if (!known) CITIES[name] = [name.toLowerCase()];
+  }
+}
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -219,6 +226,7 @@ export function mergeIntent(prev: Intent, next: Intent): Intent {
     rx: keep(prev.rx, next.rx),
     needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
     wantedCode: keep(prev.wantedCode, next.wantedCode),
+    ...(next.face ?? prev.face ? { face: next.face ?? prev.face } : {}),
     manipulation: [...prev.manipulation, ...next.manipulation],
     raw: `${prev.raw}\n${next.raw}`,
   };

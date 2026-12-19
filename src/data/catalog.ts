@@ -5,6 +5,7 @@ import {
   Catalog, DeliveryRule, LensOption, Offer, Product, SIZE_BANDS, SizeBand, Store, rupees,
 } from "../types.js";
 import { practiceRules } from "./practice-rules.js";
+import { hasTrack2, loadTrack2 } from "./track2.js";
 
 /** Data lives outside the repo (it is Lenskart's and confidential). */
 export const DATA_DIR = resolve(process.env.DATA_DIR ?? join(process.cwd(), "../../data"));
@@ -87,13 +88,16 @@ export interface Rules {
 }
 
 export function buildCatalog(products: Product[], rules: Rules): Catalog {
-  return { products, byId: new Map(products.map((p) => [p.id, p])), ...rules };
+  return { products, byId: new Map(products.map((p) => [p.id, p])), storeById: new Map(rules.stores.map((s) => [s.id, s])), ...rules };
 }
 
 let cached: Catalog | null = null;
 
+/** Track 02's full catalogue and store stock when prepared; else the 757 frames of the shared file. */
 export function loadCatalog(): Catalog {
   if (cached) return cached;
+  const t2 = join(DATA_DIR, "track2");
+  if (process.env.CATALOG !== "shared" && hasTrack2(t2)) return (cached = loadTrack2(t2));
   const shared = join(DATA_DIR, SHARED_CSV);
   if (!existsSync(shared)) throw new Error(`Data file not found: ${shared}. Set DATA_DIR.`);
   const products = productsFromPurchases(readCsv(shared));

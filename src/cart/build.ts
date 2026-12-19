@@ -1,4 +1,5 @@
-import { Cart, Catalog, Intent, LensOption, Paise, Product, fmtRs } from "../types.js";
+import { Cart, Catalog, Face, Intent, LensOption, Paise, Product, fmtRs } from "../types.js";
+import { StyleFit, styleFit } from "../style/style.js";
 import { addDays, bestOffer, deliveryDays, lensFitsRx, stockAt } from "./rules.js";
 
 /**
@@ -7,7 +8,9 @@ import { addDays, bestOffer, deliveryDays, lensFitsRx, stockAt } from "./rules.j
  */
 
 /** How much each factor counts when ranking carts that pass every hard rule. Sums to 1. */
-export const FACTORS = { price: 0.35, popularity: 0.35, speed: 0.3 };
+export const FACTORS = { price: 0.35, popularity: 0.35, speed: 0.3, style: 0 };
+/** When we know the shopper's face, the stylist's evidence counts most. Sums to 1. */
+export const FACTORS_WITH_FACE = { price: 0.2, popularity: 0.2, speed: 0.2, style: 0.4 };
 
 export interface Option {
   product: Product;
@@ -15,11 +18,18 @@ export interface Option {
   lens: LensOption | null;
   score: number;
   reason: string;
+  style: StyleFit;
 }
 
 export interface Miss {
-  code: "no_match" | "over_budget" | "out_of_stock" | "late" | "no_lens";
+  code: "no_match" | "over_budget" | "out_of_stock" | "late" | "no_lens" | "wrong_size";
   count: number;
+}
+
+/** Frame width against the face's fit window. null when either is unknown. */
+export function fitsFace(p: Product, face: Face | undefined): boolean | null {
+  if (!face || face.fitMinMm == null || face.fitMaxMm == null || p.frameWidthMm == null) return null;
+  return p.frameWidthMm >= face.fitMinMm && p.frameWidthMm <= face.fitMaxMm;
 }
 
 export interface BuildResult {
@@ -53,10 +63,10 @@ export function chooseLens(cat: Catalog, p: Product, i: Intent): LensOption | nu
 /** Fastest store with stock that can deliver to the city: same-city store first, then warehouse. */
 export function chooseStore(cat: Catalog, productId: string, city: string): { storeId: string; days: number } | null {
   let best: { storeId: string; days: number } | null = null;
-  for (const s of cat.stores) {
-    if (stockAt(cat, productId, s.id) < 1) continue;
-    const days = deliveryDays(cat, s.id, city);
-    if (days != null && (!best || days < best.days)) best = { storeId: s.id, days };
+  for (const [storeId, qty] of cat.stock.get(productId) ?? []) {
+    if (qty < 1) continue;
+    const days = deliveryDays(cat, storeId, city);
+    if (days != null && (!best || days < best.days || (days === best.days && storeId < best.storeId))) best = { storeId, days };
   }
   return best;
 }
@@ -77,9 +87,11 @@ export function priceCart(cat: Catalog, p: Product, lens: LensOption | null, sto
   };
 }
 
-function reason(o: { cart: Cart; product: Product; lens: LensOption | null }, i: Intent, cat: Catalog): string {
+function reason(o: { cart: Cart; product: Product; lens: LensOption | null; style: StyleFit }, i: Intent, cat: Catalog): string {
   const parts = [`${fmtRs(o.cart.total)}${i.budget ? ` of your ${fmtRs(i.budget)} budget` : ""}`];
-  const store = cat.stores.find((s) => s.id === o.cart.lines[0].storeId);
+  if (o.style.why) parts.unshift(o.style.why);
+  if (fitsFace(o.product, i.face)) parts.push(`${o.product.frameWidthMm} mm wide, fits your face`);
+  const store = cat.storeById?.get(o.cart.lines[0].storeId) ?? cat.stores.find((s) => s.id === o.cart.lines[0].storeId);
   parts.push(`in stock at ${store?.name ?? o.cart.lines[0].storeId}, arrives ${o.cart.etaDate}`);
   if (o.lens) parts.push(o.lens.name);
   if (o.cart.offerId) parts.push(`${fmtRs(o.cart.discount)} off with ${o.cart.offerId}`);
@@ -88,13 +100,14 @@ function reason(o: { cart: Cart; product: Product; lens: LensOption | null }, i:
 }
 
 export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): BuildResult {
-  const misses: Record<Miss["code"], number> = { no_match: 0, over_budget: 0, out_of_stock: 0, late: 0, no_lens: 0 };
+  const misses: Record<Miss["code"], number> = { no_match: 0, over_budget: 0, out_of_stock: 0, late: 0, no_lens: 0, wrong_size: 0 };
   const near = { cheapest: null as Option | null, earliest: null as { name: string; eta: string } | null };
-  const feasible: Omit<Option, "score" | "reason">[] = [];
+  const feasible: Omit<Option, "score" | "reason" | "style">[] = [];
   const city = i.city ?? "";
 
   for (const p of cat.products) {
     if (!matchesAttributes(p, i)) { misses.no_match++; continue; }
+    if (fitsFace(p, i.face) === false) { misses.wrong_size++; continue; }
     const lens = chooseLens(cat, p, i);
     if (lens === "none") { misses.no_lens++; continue; }
     const store = city ? chooseStore(cat, p.id, city) : null;
@@ -108,7 +121,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
     }
     if (i.budget != null && cart.total > i.budget) {
       misses.over_budget++;
-      if (!near.cheapest || cart.total < near.cheapest.cart.total) near.cheapest = { product: p, cart, lens, score: 0, reason: "" };
+      if (!near.cheapest || cart.total < near.cheapest.cart.total) near.cheapest = { product: p, cart, lens, score: 0, reason: "", style: styleFit(undefined, p) };
       continue;
     }
     feasible.push({ product: p, cart, lens });
@@ -116,15 +129,18 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
 
   const maxSold = Math.max(1, ...feasible.map((f) => f.product.sold));
   const minTotal = Math.min(...feasible.map((f) => f.cart.total), Infinity);
+  const W = i.face ? FACTORS_WITH_FACE : FACTORS;
   const scored: Option[] = feasible.map((f) => {
     const days = (Date.parse(f.cart.etaDate) - Date.parse(today)) / 86400000;
+    const style = styleFit(i.face, f.product);
     const factors = {
       price: f.cart.total > 0 ? minTotal / f.cart.total : 1,
-      popularity: f.product.sold / maxSold,
+      popularity: Math.log1p(f.product.sold) / Math.log1p(maxSold),
       speed: 1 / (1 + days),
+      style: style.score,
     };
-    const score = 100 * (FACTORS.price * factors.price + FACTORS.popularity * factors.popularity + FACTORS.speed * factors.speed);
-    return { ...f, score: Math.round(score * 10) / 10, reason: reason(f, i, cat) };
+    const score = 100 * (W.price * factors.price + W.popularity * factors.popularity + W.speed * factors.speed + W.style * factors.style);
+    return { ...f, style, score: Math.round(score * 10) / 10, reason: reason({ ...f, style }, i, cat) };
   });
   scored.sort((a, b) => b.score - a.score || a.cart.total - b.cart.total || a.product.id.localeCompare(b.product.id));
 

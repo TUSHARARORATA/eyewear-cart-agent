@@ -14,12 +14,16 @@ export function stockAt(cat: Catalog, productId: string, storeId: string): numbe
 }
 
 export function storeCity(cat: Catalog, storeId: string): string | null {
-  return cat.stores.find((s) => s.id === storeId)?.city ?? null;
+  return (cat.storeById?.get(storeId) ?? cat.stores.find((s) => s.id === storeId))?.city ?? null;
 }
 
 /** Days to deliver from a store to a city, or null when that route is not served. */
+const ruleIndex = new WeakMap<Catalog["delivery"], Map<string, Catalog["delivery"][number]>>();
+
 export function deliveryDays(cat: Catalog, storeId: string, city: string): number | null {
-  const rule = cat.delivery.find((d) => d.city.toLowerCase() === city.toLowerCase());
+  let idx = ruleIndex.get(cat.delivery);
+  if (!idx) ruleIndex.set(cat.delivery, (idx = new Map(cat.delivery.map((d) => [d.city.toLowerCase(), d]))));
+  const rule = idx.get(city.toLowerCase());
   if (!rule) return null;
   if (storeId === WAREHOUSE) return rule.warehouseDays;
   return storeCity(cat, storeId)?.toLowerCase() === city.toLowerCase() ? rule.sameCityDays : null;

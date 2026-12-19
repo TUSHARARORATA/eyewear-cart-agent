@@ -13,7 +13,11 @@ export function recall(intent: Intent, c: Customer | undefined, message: string)
     next = { ...next, rx: c.lastRx.rx, rxFrom: c.lastRx.date, needsPowerLens: true };
     notes.push(`prescription from your order on ${c.lastRx.date}`);
   }
-  if (!next.size && c.usualSize) {
+  if (!next.face && c.face) {
+    next = { ...next, face: c.face };
+    notes.push(`your face scan (${c.face.shape.toLowerCase()} face${c.face.fitMinMm != null ? `, frames ${c.face.fitMinMm}-${c.face.fitMaxMm} mm fit` : ""})`);
+  }
+  if (!next.size && c.usualSize && next.face?.fitMinMm == null) {
     next = { ...next, size: c.usualSize };
     notes.push(`size ${c.usualSize}, the size you usually buy`);
   }

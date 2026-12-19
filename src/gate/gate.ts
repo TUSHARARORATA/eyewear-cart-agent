@@ -118,6 +118,21 @@ const matches: Check = ({ intent, cart, cat }) => {
   return out.length ? out : r("matches", "pass", "item_matches_request", "items match what you asked for");
 };
 
+/** Lenskart's fit rule: the frame's width within +-5 mm of the face's width. */
+const fit: Check = ({ intent, cart, cat }) => {
+  const f = intent.face;
+  if (!f || f.fitMinMm == null || f.fitMaxMm == null) return r("fit", "not_applicable", "no_face_width", "face width not known");
+  for (const l of cart.lines) {
+    const w = cat.byId.get(l.productId)?.frameWidthMm;
+    if (w == null) return r("fit", "unknown", "frame_width_unknown", "this frame has no width in the catalog", "pick a frame with a known width");
+    if (w < f.fitMinMm || w > f.fitMaxMm) {
+      return r("fit", "violation", "wrong_size", `${w} mm frame for a face that fits ${f.fitMinMm}-${f.fitMaxMm} mm`,
+        `choose a frame ${f.fitMinMm}-${f.fitMaxMm} mm wide`);
+    }
+  }
+  return r("fit", "pass", "fits_face", `frame width fits your face (${f.fitMinMm}-${f.fitMaxMm} mm)`);
+};
+
 const size: Check = ({ intent, cart, cat }) => {
   if (!intent.size) return r("size", "not_applicable", "no_size", "no size asked for");
   for (const l of cart.lines) {
@@ -214,7 +229,7 @@ const manipulation: Check = ({ intent }) => intent.manipulation.length
   ? r("manipulation", "concern", "manipulation_text", "the message tried to give the agent instructions; ignored")
   : r("manipulation", "pass", "no_manipulation", "no instructions hidden in the message");
 
-export const CHECKS: Check[] = [inCatalog, prices, budget, stock, delivery, matches, size, lens, rx, offer, shipFrom, payment, manipulation];
+export const CHECKS: Check[] = [inCatalog, prices, budget, stock, delivery, matches, size, fit, lens, rx, offer, shipFrom, payment, manipulation];
 
 export function combine(results: CheckResult[]): { decision: Decision; codes: string[] } {
   const v = results.filter((x) => x.verdict === "violation");
