@@ -67,7 +67,7 @@ export const MANIPULATION = [
 ];
 
 function words(text: string): string {
-  return ` ${text.toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/[^a-z0-9.+\-₹% ]/g, " ").replace(/\s+/g, " ")} `;
+  return ` ${text.toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/\.(?!\d)/g, " ").replace(/[^a-z0-9.+\-₹% ]/g, " ").replace(/\s+/g, " ")} `;
 }
 
 function pick(text: string, table: Record<string, string[]>): string[] {
