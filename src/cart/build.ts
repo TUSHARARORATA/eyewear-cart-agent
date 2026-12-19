@@ -186,7 +186,7 @@ export function buildCarts(cat: Catalog, i: Intent, today: string, limit = 3): B
     const score = 100 * (W.price * factors.price + W.popularity * factors.popularity + W.speed * factors.speed + W.style * factors.style);
     return { ...f, style, score: Math.round(score * 10) / 10 };
   });
-  scored.sort((a, b) => b.score - a.score || a.cart.total - b.cart.total || a.product.id.localeCompare(b.product.id));
+  scored.sort((a, b) => (i.premium ? b.cart.total - a.cart.total : 0) || b.score - a.score || a.cart.total - b.cart.total || a.product.id.localeCompare(b.product.id));
   const top: Option[] = lineup(scored, limit).map((o) => ({ ...o, reason: reason(o, i, cat, today) }));
 
   const nearest: string[] = [];
