@@ -4,6 +4,8 @@ import { BuildResult, Option, buildCarts } from "../cart/build.js";
 import { evaluate, rxBlockers } from "../gate/gate.js";
 import { LlmClient } from "../ai/llm.js";
 import { understand } from "../ai/understand.js";
+import { Customer } from "../data/customers.js";
+import { recall } from "./memory.js";
 
 export interface Step {
   step: string;
@@ -54,29 +56,36 @@ const timed = <T>(trace: Step[], step: string, fn: () => T, detail: (out: T) => 
 const intentSummary = (i: Intent) => JSON.stringify({ colors: i.colors, shapes: i.shapes, size: i.size, budget: i.budget, addOns: i.addOns, city: i.city, deadline: i.deadline, rx: !!i.rx, flags: i.manipulation.length });
 
 /** Rules-only turn: no network, same answer every time. Used by tests, evals and when there is no key. */
-export function runTurn(cat: Catalog, message: string, today: string, prev?: Intent): Turn {
+export function runTurn(cat: Catalog, message: string, today: string, prev?: Intent, customer?: Customer): Turn {
   const t0 = performance.now();
   const trace: Step[] = [];
-  const intent = timed(trace, "understand (rules)", () => {
+  const read = timed(trace, "understand (rules)", () => {
     const now = parseIntent(message, today);
     return prev ? mergeIntent(prev, now) : now;
   }, intentSummary);
-  return decide(cat, intent, today, trace, t0);
+  return decide(cat, remember(read, customer, message, trace), today, trace, t0);
 }
 
 /** Turn with the AI reader and guard model when a client is given; falls back to rules inside `understand`. */
-export async function runTurnAI(cat: Catalog, client: LlmClient | null, message: string, today: string, prev?: Intent): Promise<Turn> {
+export async function runTurnAI(cat: Catalog, client: LlmClient | null, message: string, today: string, prev?: Intent, customer?: Customer): Promise<Turn> {
   const t0 = performance.now();
   const { intent: now, steps } = await understand(client, message, today);
-  const intent = prev ? mergeIntent(prev, now) : now;
+  const read = prev ? mergeIntent(prev, now) : now;
   const trace: Step[] = [...steps];
-  trace.push({ step: "understood as", ms: 0, costPaise: 0, detail: intentSummary(intent) });
-  return decide(cat, intent, today, trace, t0);
+  trace.push({ step: "understood as", ms: 0, costPaise: 0, detail: intentSummary(read) });
+  return decide(cat, remember(read, customer, message, trace), today, trace, t0);
+}
+
+function remember(intent: Intent, customer: Customer | undefined, message: string, trace: Step[]): Intent {
+  if (!customer) return intent;
+  const m = recall(intent, customer, message);
+  trace.push({ step: "memory: past orders", ms: 0, costPaise: 0, detail: m.notes.length ? `used ${m.notes.join("; ")}` : `${customer.purchases.length} past orders; nothing needed` });
+  return m.intent;
 }
 
 /** Everything after reading is code: search, price, gate. No model can change a decision here. */
 function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: number): Turn {
-  const rxIssues = timed(trace, "check prescription first (code)", () => rxBlockers(intent),
+  const rxIssues = timed(trace, "check prescription first (code)", () => rxBlockers(intent, today),
     (x) => x.length ? x.map((c) => c.code).join(", ") : "nothing blocking");
   if (rxIssues.length) {
     const hardNo = rxIssues.some((c) => c.verdict === "violation");
@@ -109,7 +118,7 @@ function replyFor(i: Intent, q: Question[], chosen: Turn["chosen"], b: BuildResu
     const why = b.misses.filter((m) => m.code !== "no_match").map((m) => m.code.replace(/_/g, " ")).join(", ");
     return `No cart meets every rule${why ? ` (${why})` : ""}.${b.nearest.length ? ` Nearest: ${b.nearest.join("; ")}.` : " Try fewer filters."}`;
   }
-  const head = `${chosen.product.name}: ${chosen.reason}.`;
+  const head = `${i.rxFrom ? `Using your prescription from ${i.rxFrom}. ` : ""}${chosen.product.name}: ${chosen.reason}.`;
   return chosen.gate.decision === "approve" ? `${head} ${chosen.gate.message}` : `${head} ${chosen.gate.message}${q.length ? ` ${q.map((x) => x.text).join(" ")}` : ""}`;
 }
 

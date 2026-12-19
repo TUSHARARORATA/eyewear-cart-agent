@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { customersFrom } from "../src/data/customers.js";
+import { runTurn } from "../src/agent/agent.js";
+import { testCatalog, TODAY } from "./fixture.js";
+
+const row = (date: string, sph: string, size = "Wide") => ({
+  customer_id: "C1", customer_name: "Test Shopper", purchase_date: date, product_id: "P1", frame_shape: "Rectangle",
+  frame_color: "Black", frame_size: size, sph_right: sph, cyl_right: "-0.50", axis_right: "90", sph_left: "-1.75", cyl_left: "0.00", axis_left: "", pd_mm: "62",
+});
+
+describe("memory from past orders", () => {
+  it("reuses the latest prescription when the shopper says 'same as last time'", () => {
+    const c = customersFrom([row("2026-03-01", "-1.00"), row("2026-09-10", "-2.00")]).get("C1")!;
+    const t = runTurn(testCatalog(), "black rectangle frames, same power as last time, Pune, under 3000", TODAY, undefined, c);
+    expect(t.intent.rx?.sphRight).toBe(-2);
+    expect(t.intent.rxFrom).toBe("2026-09-10");
+    expect(t.trace.some((s) => s.step.startsWith("memory") && s.detail.includes("2026-09-10"))).toBe(true);
+    expect(t.chosen?.gate.decision).toBe("approve");
+  });
+
+  it("a typed prescription always beats memory", () => {
+    const c = customersFrom([row("2026-09-10", "-2.00")]).get("C1")!;
+    const t = runTurn(testCatalog(), "black rectangle frames, right -1.25, left -1.25, same as last time, Pune, under 3000", TODAY, undefined, c);
+    expect(t.intent.rx?.sphRight).toBe(-1.25);
+    expect(t.intent.rxFrom).toBeUndefined();
+  });
+
+  it("an old saved prescription goes to an optician, not straight to an order", () => {
+    const c = customersFrom([row("2025-06-01", "-2.00")]).get("C1")!;
+    const t = runTurn(testCatalog(), "black rectangle frames, same power as last time, Pune, under 3000", TODAY, undefined, c);
+    expect(t.chosen?.gate.decision).toBe("ask");
+    expect(t.chosen?.gate.codes).toContain("rx_old");
+  });
+
+  it("fills the usual size only when none was asked for", () => {
+    const c = customersFrom([row("2026-09-10", "-2.00", "Medium"), row("2026-10-10", "-2.00", "Medium")]).get("C1")!;
+    expect(runTurn(testCatalog(), "blue round frames to Pune", TODAY, undefined, c).intent.size).toBe("Medium");
+    expect(runTurn(testCatalog(), "blue round frames for a wide face to Pune", TODAY, undefined, c).intent.size).toBe("Wide");
+  });
+});

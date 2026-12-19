@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "../data/catalog.js";
-import { runTurn, Turn } from "../agent/agent.js";
+import { runTurn, runTurnAI, Turn } from "../agent/agent.js";
+import { LlmClient, MODELS, defaultClient } from "../ai/llm.js";
 import { Catalog, Intent } from "../types.js";
 import { stockAt } from "../cart/rules.js";
 
@@ -51,21 +52,22 @@ function pct(xs: number[], p: number): number {
   return s.length ? s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] : 0;
 }
 
-export function runEval(file: string, today: string) {
+export async function runEval(file: string, today: string, client: LlmClient | null = null) {
   const cat = loadCatalog();
   const cases: Case[] = JSON.parse(readFileSync(file, "utf8"));
-  const rows = cases.map((k) => {
-    const t = runTurn(cat, k.message, today);
+  const rows = [];
+  for (const k of cases) {
+    const t = client ? await runTurnAI(cat, client, k.message, today) : runTurn(cat, k.message, today);
     const got = outcome(t);
     const codes = [...(t.chosen?.gate.codes ?? []), ...(t.blockedBy ?? []), ...t.build.misses.map((m) => m.code), ...t.questions.map((q) => `${q.field}_missing`)];
     const problems = got === "cart" ? verify(cat, t.intent, t) : [];
     const pass = got === k.expect && (!k.why || codes.includes(k.why)) && problems.length === 0;
     const severity = problems.length ? "blocker" : !pass && got === "cart" ? "blocker" : !pass ? "minor" : "";
-    return { id: k.id, expect: k.expect, why: k.why ?? null, got, codes, pass, severity, problems, ms: t.totalMs, costPaise: t.costPaise, reply: t.reply };
-  });
+    rows.push({ id: k.id, expect: k.expect, why: k.why ?? null, got, codes, pass, severity, problems, ms: t.totalMs, costPaise: t.costPaise, reply: t.reply });
+  }
   const passed = rows.filter((r) => r.pass).length;
   const summary = {
-    file, today, catalog: cat.source, cases: rows.length, passed,
+    file, today, catalog: cat.source, mode: client ? `rules + AI (${MODELS.small} / ${MODELS.big})` : "rules only", cases: rows.length, passed,
     successPct: Math.round((1000 * passed) / rows.length) / 10,
     blockers: rows.filter((r) => r.severity === "blocker").length,
     p50ms: pct(rows.map((r) => r.ms), 50), p95ms: pct(rows.map((r) => r.ms), 95),
@@ -75,9 +77,12 @@ export function runEval(file: string, today: string) {
 }
 
 if (process.argv[1]?.endsWith("run.ts")) {
-  const file = process.argv[2] ?? "evals/practice.json";
-  const today = process.argv[3] ?? new Date().toISOString().slice(0, 10);
-  const { summary, rows } = runEval(file, today);
+  const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+  const file = args[0] ?? "evals/practice.json";
+  const today = args[1] ?? new Date().toISOString().slice(0, 10);
+  const client = process.argv.includes("--ai") ? defaultClient() : null;
+  if (process.argv.includes("--ai") && !client) console.log("No OPENAI_API_KEY found; running rules only.");
+  const { summary, rows } = await runEval(file, today, client);
   for (const r of rows) {
     console.log(`${r.pass ? "PASS" : r.severity === "blocker" ? "BLOCK" : "FAIL"}  ${r.id.padEnd(18)} want ${r.expect.padEnd(7)} got ${r.got.padEnd(7)} ${r.pass ? "" : r.codes.join(",")} ${r.problems.join("; ")}`);
   }

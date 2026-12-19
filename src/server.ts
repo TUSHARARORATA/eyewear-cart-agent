@@ -7,10 +7,12 @@ import { runEval } from "./eval/run.js";
 import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
 import { FACTORS } from "./cart/build.js";
 import { MODELS, defaultClient } from "./ai/llm.js";
+import { loadCustomers } from "./data/customers.js";
 
 const app = new Hono();
 const cat = loadCatalog();
 const ai = defaultClient();
+const customers = loadCustomers();
 const today = () => process.env.TODAY ?? new Date().toISOString().slice(0, 10);
 const CAPTURED = "evals/captured.json";
 
@@ -23,10 +25,15 @@ app.get("/api/info", (c) => c.json({
 }));
 
 app.post("/api/chat", async (c) => {
-  const { sessionId, message } = await c.req.json<{ sessionId?: string; message: string }>();
+  const { sessionId, message, customerId } = await c.req.json<{ sessionId?: string; message: string; customerId?: string }>();
   if (!message?.trim()) return c.json({ error: "empty message" }, 400);
-  return c.json(await chat(cat, ai, sessionId, message.slice(0, 2000), today()));
+  return c.json(await chat(cat, ai, sessionId, message.slice(0, 2000), today(), customerId ? customers.get(customerId) : undefined));
 });
+
+/** A few returning shoppers (synthetic) to demo memory: most orders first. */
+app.get("/api/customers", (c) => c.json([...customers.values()].filter((x) => x.lastRx && x.lastRx.rx.sphRight !== 0)
+  .sort((a, b) => b.purchases.length - a.purchases.length).slice(0, 6)
+  .map((x) => ({ id: x.id, name: x.name, orders: x.purchases.length, lastRxDate: x.lastRx?.date, usualSize: x.usualSize }))));
 
 app.post("/api/confirm", async (c) => {
   const { sessionId, index } = await c.req.json<{ sessionId: string; index: number }>();
@@ -41,10 +48,10 @@ app.post("/api/orders/:id/review", async (c) => {
 });
 
 app.post("/api/eval/run", async (c) => {
-  const { file } = await c.req.json<{ file?: string }>().catch(() => ({ file: undefined }));
+  const { file, useAi } = await c.req.json<{ file?: string; useAi?: boolean }>().catch(() => ({ file: undefined, useAi: false }));
   const f = file === "captured" ? CAPTURED : "evals/practice.json";
   if (!existsSync(f)) return c.json({ error: "no cases yet" }, 404);
-  return c.json(runEval(f, process.env.EVAL_TODAY ?? "2026-12-19"));
+  return c.json(await runEval(f, process.env.EVAL_TODAY ?? "2026-12-19", useAi ? ai : null));
 });
 
 /** A failure seen live becomes a test case. */

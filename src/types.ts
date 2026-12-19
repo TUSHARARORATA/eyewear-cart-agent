@@ -97,6 +97,8 @@ export interface Intent {
   city: string | null;
   deadline: string | null; // ISO date, inclusive
   rx: Rx | null;
+  /** Set when the prescription came from a past order (its date), not from this message. */
+  rxFrom?: string;
   needsPowerLens: boolean;
   wantedCode: string | null; // a coupon the shopper typed
   manipulation: string[]; // trick phrases found

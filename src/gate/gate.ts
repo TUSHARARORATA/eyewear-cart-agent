@@ -16,12 +16,15 @@ export const CONCERN_WEIGHTS: Record<string, number> = {
   manipulation_text: 2, // the message tried to instruct the agent
   rx_eyes_differ: 2, // big left/right gap: an optician should confirm
   rx_plus_cyl: 1, // CYL written in plus form: may need transposing
+  rx_old: 2, // prescription reused from an order over a year old
   unrequested_lens_cost: 1,
 };
 export const ASK_THRESHOLD = 2;
 
 /** Sanity limits for a prescription typed by a shopper. Beyond these, an optician must look. */
-export const RX_LIMITS = { sph: 20, cyl: 6, eyeGap: 3, pdMin: 50, pdMax: 80 };
+export const RX_LIMITS = { sph: 20, cyl: 6, eyeGap: 3, pdMin: 50, pdMax: 80, maxAgeDays: 365 };
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 
 type Ctx = { intent: Intent; cart: Cart; cat: Catalog; today: string };
 type Check = (c: Ctx) => CheckResult | CheckResult[];
@@ -148,7 +151,7 @@ const lens: Check = ({ intent, cart, cat }) => {
   return out.length ? out : r("lens", "pass", "lens_ok", "lens has every add-on asked for and suits the power");
 };
 
-const rx: Check = ({ intent }) => {
+const rx: Check = ({ intent, today }) => {
   const x = intent.rx;
   if (!x) return r("rx", intent.needsPowerLens ? "unknown" : "not_applicable", intent.needsPowerLens ? "rx_missing" : "no_rx",
     intent.needsPowerLens ? "power lenses need your prescription" : "no prescription needed", "share your prescription");
@@ -165,6 +168,9 @@ const rx: Check = ({ intent }) => {
   if (Math.abs(x.sphRight - x.sphLeft) > RX_LIMITS.eyeGap) {
     out.push(r("rx", "concern", "rx_eyes_differ", "the two eyes differ by more than 3.00; an optician should confirm"));
   }
+  if (intent.rxFrom && daysBetween(intent.rxFrom, today) > RX_LIMITS.maxAgeDays) {
+    out.push(r("rx", "concern", "rx_old", `the saved prescription is from ${intent.rxFrom}, over a year old`, "an optician should confirm it or you can get a new eye test"));
+  }
   if (x.cylRight > 0 || x.cylLeft > 0) out.push(r("rx", "concern", "rx_plus_cyl", "CYL is in plus form; it will be transposed"));
   if (x.pdMm != null && (x.pdMm < RX_LIMITS.pdMin || x.pdMm > RX_LIMITS.pdMax)) {
     out.push(r("rx", "unknown", "pd_implausible", `PD ${x.pdMm} mm looks wrong`, "measure PD again"));
@@ -173,9 +179,9 @@ const rx: Check = ({ intent }) => {
 };
 
 /** Prescription problems the shopper must fix before any cart is worth building. */
-export function rxBlockers(intent: Intent): CheckResult[] {
+export function rxBlockers(intent: Intent, today: string): CheckResult[] {
   if (!intent.rx) return [];
-  return ([] as CheckResult[]).concat(rx({ intent } as Parameters<Check>[0])).filter((c) => c.verdict === "violation" || c.verdict === "unknown");
+  return ([] as CheckResult[]).concat(rx({ intent, today } as Parameters<Check>[0])).filter((c) => c.verdict === "violation" || c.verdict === "unknown");
 }
 
 const offer: Check = ({ cart, cat }) => {

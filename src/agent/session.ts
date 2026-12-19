@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Catalog, GateResult, Intent } from "../types.js";
 import { Turn, runTurn, runTurnAI } from "./agent.js";
 import { LlmClient } from "../ai/llm.js";
+import { Customer } from "../data/customers.js";
 import { evaluate } from "../gate/gate.js";
 import { Option } from "../cart/build.js";
 
@@ -31,9 +32,9 @@ export function session(id?: string): Session {
   return sessions.get(key)!;
 }
 
-export async function chat(cat: Catalog, client: LlmClient | null, sessionId: string | undefined, message: string, today: string): Promise<Turn & { sessionId: string }> {
+export async function chat(cat: Catalog, client: LlmClient | null, sessionId: string | undefined, message: string, today: string, customer?: Customer): Promise<Turn & { sessionId: string }> {
   const s = session(sessionId);
-  const t = client ? await runTurnAI(cat, client, message, today, s.intent) : runTurn(cat, message, today, s.intent);
+  const t = client ? await runTurnAI(cat, client, message, today, s.intent, customer) : runTurn(cat, message, today, s.intent, customer);
   s.intent = t.intent;
   s.turns.push(t);
   return { ...t, sessionId: s.id };
