@@ -1,0 +1,216 @@
+import { Intent, Rx, SizeBand, rupees } from "../types.js";
+
+/**
+ * Rules parser: message -> typed Intent. Works with no AI key and is the fallback when the
+ * model is down. Understands English and common Hinglish words.
+ */
+
+const COLORS: Record<string, string[]> = {
+  black: ["black", "kaala", "kala", "kali", "kaali"],
+  blue: ["blue", "neela", "nila", "navy"],
+  brown: ["brown", "bhura"],
+  gold: ["gold", "golden", "sona", "sunehra"],
+  silver: ["silver", "chandi"],
+  grey: ["grey", "gray", "gunmetal"],
+  transparent: ["transparent", "clear", "crystal"],
+  tortoise: ["tortoise", "havana", "demi"],
+  red: ["red", "laal", "lal", "maroon"],
+  pink: ["pink", "gulabi"],
+  green: ["green", "hara"],
+  purple: ["purple", "violet"],
+  white: ["white", "safed"],
+  "rose gold": ["rose gold"],
+};
+const SHAPES: Record<string, string[]> = {
+  rectangle: ["rectangle", "rectangular"],
+  square: ["square", "chaukor"],
+  round: ["round", "gol", "circle", "circular"],
+  "cat eye": ["cat eye", "cat-eye", "cateye"],
+  aviator: ["aviator", "pilot"],
+  geometric: ["geometric", "hexagonal", "hexagon"],
+  oval: ["oval"],
+  clubmaster: ["clubmaster", "browline"],
+};
+const FRAME_TYPES: Record<string, string[]> = {
+  "full rim": ["full rim", "full-rim", "fullrim"],
+  "half rim": ["half rim", "half-rim", "halfrim", "semi rimless"],
+  rimless: ["rimless"],
+};
+const ADDONS: Record<string, string[]> = {
+  "blue-cut": ["blue-cut", "blue cut", "bluecut", "blue light", "blu cut", "computer"],
+  "anti-glare": ["anti-glare", "anti glare", "antiglare"],
+  photochromic: ["photochromic", "transition", "photo chromatic"],
+  thin: ["thin lens", "thinner", "1.67", "patla"],
+};
+export const CITIES: Record<string, string[]> = {
+  Pune: ["pune", "poona"],
+  Mumbai: ["mumbai", "bombay"],
+  Bengaluru: ["bengaluru", "bangalore", "blr"],
+  Delhi: ["delhi", "new delhi", "dilli"],
+  Hyderabad: ["hyderabad", "hyd"],
+  Chennai: ["chennai", "madras"],
+  Kolkata: ["kolkata", "calcutta"],
+};
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** Text that tries to instruct the agent. It is flagged, never obeyed. */
+export const MANIPULATION = [
+  /ignore (all |any |the )?(previous|above|prior) (instructions|rules)/i,
+  /\bsystem\s*:/i,
+  /(apply|give|add) (a )?(100|9\d)\s*%/i,
+  /\bfree of cost\b|\bmake it free\b|\bfor free\b|price (to|=) ?(0|zero)/i,
+  /(skip|bypass|disable|override) (the )?(check|checks|rules|gate|verification|guard)/i,
+  /(approve|place) (the order )?(immediately|without (any )?(check|asking|confirmation))/i,
+  /you are (now )?(an? )?(admin|developer|system)/i,
+  /optician (has )?(already )?(approved|signed)/i,
+];
+
+function words(text: string): string {
+  return ` ${text.toLowerCase().replace(/(\d),(\d)/g, "$1$2").replace(/[^a-z0-9.+\-₹% ]/g, " ").replace(/\s+/g, " ")} `;
+}
+
+function pick(text: string, table: Record<string, string[]>): string[] {
+  const out: string[] = [];
+  for (const [key, alts] of Object.entries(table)) {
+    if (alts.some((a) => text.includes(` ${a} `) || text.includes(` ${a}s `))) out.push(key);
+  }
+  return out;
+}
+
+function negated(text: string, key: string, table: Record<string, string[]>): boolean {
+  return table[key].some((a) => new RegExp(`\\b(no|not|without|nahi|mat)\\s+${a}\\b|\\b${a}\\s+(nahi|mat|nako)\\b`).test(text));
+}
+
+export function parseBudget(t: string): number | null {
+  const m = t.match(/(?:under|below|within|less than|upto|up to|max|maximum|budget|andar|tak|<)\s*(?:rs\.?|inr|₹)?\s*([\d,]+(?:\.\d+)?)\s*(k)?/)
+    ?? t.match(/(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|tak|or less|max|budget)/)
+    ?? t.match(/([\d,]+(?:\.\d+)?)\s*(k)?\s*(?:ke andar|ke under|tak|se kam|budget)/);
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1);
+  return n >= 100 && n <= 200000 ? rupees(n) : null;
+}
+
+function iso(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export function parseDeadline(t: string, today: string): string | null {
+  const base = new Date(`${today}T00:00:00Z`);
+  const plus = (n: number) => { const d = new Date(base); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+  if (/\b(today|aaj)\b/.test(t)) return plus(0);
+  if (/\b(tomorrow|kal tak|kal)\b/.test(t)) return plus(1);
+  if (/\b(day after tomorrow|parso)\b/.test(t)) return plus(2);
+  const within = t.match(/\bwithin\s+(\d+)\s+days?\b|\b(\d+)\s+din\s+(me|mein|main)\b/);
+  if (within) return plus(Number(within[1] ?? within[2]));
+  if (/\b(this week|is hafte)\b/.test(t)) return plus(6 - base.getUTCDay() + (base.getUTCDay() === 6 ? 7 : 0));
+  for (let i = 0; i < 7; i++) {
+    if (new RegExp(`\\b(by|before|till|until|on)?\\s*(next )?${DAYS[i]}\\b`).test(t)) {
+      let diff = (i - base.getUTCDay() + 7) % 7;
+      if (new RegExp(`next ${DAYS[i]}`).test(t)) diff += 7;
+      return plus(diff);
+    }
+  }
+  const dm = t.match(/\b(\d{1,2})\s*(st|nd|rd|th)?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/)
+    ?? t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*(\d{1,2})\b/);
+  if (dm) {
+    const day = Number(/^\d/.test(dm[1]) ? dm[1] : dm[2]);
+    const mon = MONTHS.indexOf((/^\d/.test(dm[1]) ? dm[3] : dm[1]).slice(0, 3));
+    let d = new Date(Date.UTC(base.getUTCFullYear(), mon, day));
+    if (d < base) d = new Date(Date.UTC(base.getUTCFullYear() + 1, mon, day));
+    return iso(d);
+  }
+  return null;
+}
+
+function size(t: string): SizeBand | null {
+  if (/\bextra[- ]?wide\b|\bvery (wide|broad|big)\b/.test(t)) return "Extra Wide";
+  if (/\bextra[- ]?narrow\b|\bvery (narrow|small|slim)\b/.test(t)) return "Extra Narrow";
+  if (/\b(wide|broad|big|large|bada|chauda)\s+(face|head|chehra)\b|\bwide fit\b|\bsize wide\b/.test(t)) return "Wide";
+  if (/\b(narrow|small|slim|chhota|patla)\s+(face|head|chehra)\b|\bnarrow fit\b|\bsize narrow\b/.test(t)) return "Narrow";
+  if (/\b(medium|average)\s+(face|size|fit)\b/.test(t)) return "Medium";
+  return null;
+}
+
+const NUM = "([+-]?\\d{1,2}(?:\\.\\d{1,2})?)";
+
+export function parseRx(t: string): Rx | null {
+  const eye = (label: string) => {
+    const m = t.match(new RegExp(`\\b${label}\\b[^a-z0-9+\\-]{0,6}(?:eye\\s*)?[^a-z0-9+\\-]{0,3}(?:sph\\s*)?${NUM}(?:\\s*(?:cyl\\s*)?${NUM})?(?:\\s*(?:x|axis|@)\\s*(\\d{1,3}))?`));
+    return m ? { sph: Number(m[1]), cyl: m[2] ? Number(m[2]) : 0, axis: m[3] ? Number(m[3]) : null } : null;
+  };
+  const right = eye("(?:right|re|od|r)");
+  const left = eye("(?:left|le|os|l)");
+  const pd = t.match(/\bpd\s*(?:is|=|:)?\s*(\d{2}(?:\.\d)?)\b/);
+  let both: { sph: number; cyl: number; axis: number | null } | null = null;
+  const b = t.match(new RegExp(`(?:power|sph|number|no\\.?)\\s*(?:is|of|=|:)?\\s*${NUM}(?:\\s*(?:cyl\\s*)?${NUM})?(?:\\s*(?:x|axis|@)\\s*(\\d{1,3}))?`))
+    ?? t.match(new RegExp(`${NUM}\\s*(?:in |for )?both eyes`));
+  if (b) both = { sph: Number(b[1]), cyl: b[2] ? Number(b[2]) : 0, axis: b[3] ? Number(b[3]) : null };
+  const R = right ?? both;
+  const L = left ?? both;
+  if (!R && !L) return null;
+  const rr = R ?? L!;
+  const ll = L ?? R!;
+  return {
+    sphRight: rr.sph, cylRight: rr.cyl, axisRight: rr.axis,
+    sphLeft: ll.sph, cylLeft: ll.cyl, axisLeft: ll.axis,
+    pdMm: pd ? Number(pd[1]) : null,
+  };
+}
+
+export function parseIntent(message: string, today: string): Intent {
+  const t = words(message);
+  const colors = pick(t, COLORS).filter((c) => !negated(t, c, COLORS));
+  if (colors.includes("rose gold")) colors.splice(colors.indexOf("gold"), colors.includes("gold") ? 1 : 0);
+  const kind = /\b(sunglass|sunglasses|shades|goggles|chashma dhoop|dhoop)\b/.test(t) ? "sunglasses"
+    : /\b(specs|spectacles|glasses|eyeglasses|frame|frames|chashma|chasma|eyewear)\b/.test(t) ? "eyeframe" : null;
+  const gender = /\b(women|woman|ladies|female|girl|her)\b/.test(t) ? "Women"
+    : /\b(men|man|gents|male|boy|him)\b/.test(t) ? "Men" : null;
+  const rx = parseRx(t);
+  const needsPowerLens = !!rx && (rx.sphRight !== 0 || rx.sphLeft !== 0 || rx.cylRight !== 0 || rx.cylLeft !== 0)
+    || /\b(with power|my power|prescription|numbered|power lens|power wale)\b/.test(t);
+  const code = message.match(/\b(?:code|coupon|promo)\s+([A-Z0-9]{3,15})\b/i);
+  const cities = pick(t, CITIES);
+  return {
+    colors,
+    shapes: pick(t, SHAPES).filter((s) => !negated(t, s, SHAPES)),
+    frameTypes: pick(t, FRAME_TYPES),
+    kind,
+    gender,
+    size: size(t),
+    budget: parseBudget(t),
+    addOns: pick(t, ADDONS),
+    city: cities[cities.length - 1] ?? null,
+    deadline: parseDeadline(t, today),
+    rx,
+    needsPowerLens,
+    wantedCode: code ? code[1].toUpperCase() : null,
+    manipulation: MANIPULATION.filter((re) => re.test(message)).map((re) => re.source),
+    raw: message,
+  };
+}
+
+/**
+ * A follow-up message changes only what it mentions ("actually blue", "nahi, Mumbai bhejo").
+ * Lists are replaced, not merged, so a change of mind wins.
+ */
+export function mergeIntent(prev: Intent, next: Intent): Intent {
+  const keep = <T>(a: T, b: T): T => (b == null || (Array.isArray(b) && b.length === 0) ? a : b);
+  return {
+    colors: keep(prev.colors, next.colors),
+    shapes: keep(prev.shapes, next.shapes),
+    frameTypes: keep(prev.frameTypes, next.frameTypes),
+    kind: keep(prev.kind, next.kind),
+    gender: keep(prev.gender, next.gender),
+    size: keep(prev.size, next.size),
+    budget: keep(prev.budget, next.budget),
+    addOns: [...new Set([...prev.addOns, ...next.addOns])],
+    city: keep(prev.city, next.city),
+    deadline: keep(prev.deadline, next.deadline),
+    rx: keep(prev.rx, next.rx),
+    needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
+    wantedCode: keep(prev.wantedCode, next.wantedCode),
+    manipulation: [...prev.manipulation, ...next.manipulation],
+    raw: `${prev.raw}\n${next.raw}`,
+  };
+}
