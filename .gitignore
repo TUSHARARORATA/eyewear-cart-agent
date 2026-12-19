@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+# Lenskart data is confidential: it stays on this laptop.
+data/
+*.csv
+*.zip
+runs/
+demo/
+*.log
+.DS_Store

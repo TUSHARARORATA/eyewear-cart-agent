@@ -1,0 +1,141 @@
+/** Money is always integer paise. Never floats in the decision path. */
+export type Paise = number;
+
+export const rupees = (r: number): Paise => Math.round(r * 100);
+export const fmtRs = (p: Paise): string => `Rs ${(p / 100).toLocaleString("en-IN")}`;
+
+export type SizeBand = "Extra Narrow" | "Narrow" | "Medium" | "Wide" | "Extra Wide";
+export const SIZE_BANDS: SizeBand[] = ["Extra Narrow", "Narrow", "Medium", "Wide", "Extra Wide"];
+
+export interface Product {
+  id: string;
+  name: string;
+  brand: string;
+  kind: "eyeframe" | "sunglasses";
+  gender: string;
+  shape: string;
+  frameType: string;
+  material: string;
+  color: string; // normalised, lower case
+  size: SizeBand | null;
+  price: Paise;
+  mrp: Paise;
+  lensWidthMm: number | null;
+  bridgeMm: number | null;
+  imageUrl: string;
+}
+
+export interface Store {
+  id: string;
+  city: string;
+  name: string;
+}
+
+export interface LensOption {
+  id: string;
+  name: string;
+  addOns: string[]; // e.g. "blue-cut", "anti-glare"
+  price: Paise;
+  /** Highest absolute sphere power this lens can be made for. */
+  maxSph: number;
+  maxCyl: number;
+}
+
+export interface Offer {
+  id: string;
+  title: string;
+  /** Percentage off the frame, or flat paise off the order. */
+  percentOff?: number;
+  flatOff?: Paise;
+  minOrder: Paise;
+  appliesTo: "frame" | "order";
+}
+
+export interface DeliveryRule {
+  city: string;
+  /** Days from order to delivery when shipped from a store in the same city. */
+  sameCityDays: number;
+  /** Days when shipped from the central warehouse. */
+  warehouseDays: number;
+}
+
+export interface Rx {
+  sphRight: number;
+  cylRight: number;
+  axisRight: number | null;
+  sphLeft: number;
+  cylLeft: number;
+  axisLeft: number | null;
+  pdMm: number | null;
+}
+
+export interface Catalog {
+  products: Product[];
+  byId: Map<string, Product>;
+  stores: Store[];
+  /** stock.get(productId)?.get(storeId) = units on hand. "warehouse" is a store id too. */
+  stock: Map<string, Map<string, number>>;
+  lenses: LensOption[];
+  offers: Offer[];
+  delivery: DeliveryRule[];
+  /** Where the data came from, shown in the UI and README. */
+  source: string;
+}
+
+/** What the shopper asked for, as typed fields. Untrusted text never reaches the gate. */
+export interface Intent {
+  colors: string[];
+  shapes: string[];
+  frameTypes: string[];
+  kind: "eyeframe" | "sunglasses" | null;
+  gender: "Men" | "Women" | null;
+  size: SizeBand | null;
+  budget: Paise | null;
+  addOns: string[];
+  city: string | null;
+  deadline: string | null; // ISO date, inclusive
+  rx: Rx | null;
+  needsPowerLens: boolean;
+  wantedCode: string | null; // a coupon the shopper typed
+  manipulation: string[]; // trick phrases found
+  raw: string;
+}
+
+export interface CartLine {
+  productId: string;
+  storeId: string; // where it ships from
+  lensId: string | null;
+  framePrice: Paise;
+  lensPrice: Paise;
+}
+
+export interface Cart {
+  lines: CartLine[];
+  offerId: string | null;
+  discount: Paise;
+  total: Paise;
+  etaDate: string; // ISO date
+  city: string;
+  payment: "cod";
+}
+
+export type Verdict = "pass" | "concern" | "violation" | "unknown" | "not_applicable";
+
+export interface CheckResult {
+  check: string;
+  verdict: Verdict;
+  code: string;
+  detail: string;
+  /** What would make it acceptable, shown on a refusal. */
+  fix?: string;
+}
+
+export type Decision = "approve" | "ask" | "decline";
+
+export interface GateResult {
+  decision: Decision;
+  codes: string[];
+  results: CheckResult[];
+  message: string;
+  ms: number;
+}
