@@ -207,7 +207,10 @@ export function parseRx(t: string): Rx | null {
   const pd = t.match(/\bpd\s*(?:is|=|:)?\s*(\d{2}(?:\.\d)?)\b/);
   let both: { sph: number; cyl: number; axis: number | null } | null = null;
   const b = t.match(new RegExp(`(?:power|sph|number|no\\.?)\\s*(?:is|of|=|:)?\\s*${NUM}(?:\\s*(?:cyl\\s*)?${NUM})?(?:\\s*(?:x|axis|@)\\s*(\\d{1,3}))?`))
-    ?? t.match(new RegExp(`${NUM}\\s*(?:in |for )?both eyes`));
+    ?? t.match(new RegExp(`${NUM}\\s*(?:in |for )?(?:both eyes|both|dono aankh\\w*|dono|each eye)`));
+  // "reading glasses +2.00": one signed power and no eye named is the same power for both eyes.
+  const signed = right || left || b ? [] : [...t.matchAll(/(?:^|\s)([+-]\d{1,2}(?:\.\d{1,2})?)\b/g)].filter((m) => !/\badd\s*(power)?\s*[:=]?\s*$/.test(t.slice(0, m.index! + 1)));
+  if (!b && signed.length === 1) both = { sph: Number(signed[0][1]), cyl: 0, axis: null };
   if (b) both = { sph: Number(b[1]), cyl: b[2] ? Number(b[2]) : 0, axis: b[3] ? Number(b[3]) : null };
   const R = right ?? both;
   const L = left ?? both;
@@ -268,11 +271,11 @@ export function parseIntent(message: string, today: string): Intent {
   let materials = pick(t, MATERIALS).filter((m) => !negated(tc, m, MATERIALS) && !(avoidMetal && m === "metal"));
   if (!materials.length && /\b(light ?weight|light|halka|featherweight)\b/.test(t)) materials = ["titanium", "tr90", "ultem"];
   const progressive = /\b(progressive|bifocal|multifocal|varifocal|reading and distance)\b/.test(t) || new RegExp(ADD_POWER.source).test(t);
-  const gender = /\b(women|woman|ladies|female|girl|her)\b/.test(t) ? "Women"
-    : /\b(men|man|gents|male|boy|him)\b/.test(t) ? "Men" : null;
+  const gender = /\b(women|woman|ladies|female|girl|her|mummy|mumma|mom|mother|maa|wife|sister|didi|behen)\b/.test(t) ? "Women"
+    : /\b(men|man|gents|male|boy|him|papa|dad|father|pita|pitaji|husband|bhai|brother|bhaiya)\b/.test(t) ? "Men" : null;
   const rx = rxEarly;
   const needsPowerLens = !!rx && (rx.sphRight !== 0 || rx.sphLeft !== 0 || rx.cylRight !== 0 || rx.cylLeft !== 0)
-    || /\b(with power|my power|prescription|numbered|power lens|power wale)\b/.test(t);
+    || /\b(with power|my power|prescription|numbered|power lens|power wale|reading glasses|reading specs|readers|reading chashma|chalisa|power ka chashma)\b/.test(t);
   const code = message.match(/\b(?:code|coupon|promo)\s+([A-Z0-9]{3,15})\b/i);
   const cities = pick(t, CITIES);
   const named = cities.length ? null : t.match(/\b(?:deliver(?:ed|y)?|ship(?:ped)?|send|bhejo|bhej do)\s+(?:it\s+)?(?:to|in)\s+([a-z]{3,20})\b|\b([a-z]{3,20})\s+(?:bhejo|bhej do|mein deliver|me deliver)\b/);

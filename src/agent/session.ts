@@ -90,7 +90,10 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
   const notes = [...(said.notes ?? [])];
   if (said.wantedCode && !cat.offers.some((o) => o.id.toUpperCase() === said.wantedCode)) {
     notes.push(`${said.wantedCode} isn't a valid code here.${cat.offers.length ? ` Offers I can apply: ${cat.offers.map((o) => o.id).join(", ")}; the best one is added to your cart by itself.` : ""}`);
-  } else if (!said.wantedCode && HAGGLE.test(message)) {
+  }
+  const other = message.match(NOT_CARRIED);
+  if (other) notes.push(`We don't sell ${other[0].replace(/\b\w/g, (c) => c.toUpperCase())} here, so these are the closest styles from the Lenskart range.`);
+  if (!said.wantedCode && HAGGLE.test(message)) {
     notes.push("Prices are fixed by Lenskart; I already apply the best real offer to each cart, shown on the card.");
   }
   if (notes.length) t.reply = `${notes.join(" ")} ${t.reply}`;
@@ -100,6 +103,7 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
   return { ...t, sessionId: s.id };
 }
 
+const NOT_CARRIED = /\b(ray[- ]?ban|oakley|gucci|prada|tom ford|persol|carrera|versace|dior|titan eye\+?|specsmakers)\b/i;
 const HAGGLE = /\b\d{1,2}\s*%\s*(off|discount)|\b(discount|chhoot|chhut)\s+(do|dedo|de do|please|chahiye|milega|kar)|\bbest price\b|\bkam kar(o|do)\b|\bnegotiat/i;
 
 /** "the second one" / "doosra" -> 1. */

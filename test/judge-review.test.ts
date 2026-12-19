@@ -200,6 +200,23 @@ describe("round 3: what a Lenskart CPO types first", () => {
     expect(b.reply).toMatch(/ORD-\d+ is already placed and stays as it is; this is a new quote/);
   });
 
+  it("round 5: reading glasses carry the power for both eyes, never zero power", async () => {
+    const a = parseIntent("mere papa ke liye reading glasses +2.50 dono aankh, gold metal frame, Jaipur, 1500 tak", TODAY);
+    expect(a.rx?.sphRight).toBe(2.5);
+    expect(a.rx?.sphLeft).toBe(2.5);
+    expect(a.needsPowerLens).toBe(true);
+    expect(a.gender).toBe("Men");
+    expect(parseIntent("reading glasses +2.00, black, Pune", TODAY).rx?.sphLeft).toBe(2);
+    const noPower = await chat(testCatalog(), null, undefined, "reading glasses for my father, black, Pune under 2000", TODAY);
+    expect(noPower.options.some((o) => o.gate.decision === "approve")).toBe(false);
+    expect(noPower.options.every((o) => !/Zero power/i.test(o.reason))).toBe(true);
+  });
+
+  it("round 5: a brand Lenskart does not sell is named, not ignored", async () => {
+    const t = await chat(testCatalog(), null, undefined, "something like Ray-Ban in black, Pune, under 4k", TODAY);
+    expect(t.reply).toMatch(/We don't sell Ray-Ban here/);
+  });
+
   it("'prescription dated 2 Nov' is not a delivery date", () => {
     expect(parseIntent("RE -1.50 LE -1.75, prescription dated 2 Nov 2026, Mumbai by Wednesday", TODAY).deadline).toBe("2026-12-23");
     expect(parseIntent("eye test on 3 Dec, frames to Pune", TODAY).deadline).toBeNull();

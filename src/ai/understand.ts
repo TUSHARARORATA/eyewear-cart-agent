@@ -101,7 +101,7 @@ export function rulesCovered(i: Intent, message: string): boolean {
 
 export function rulesAreEnough(i: Intent, message: string): boolean {
   const facts = [i.colors.length, i.shapes.length, i.kind != null && i.kind !== "eyeframe", i.budget != null, i.addOns.length, i.size != null].filter(Boolean).length;
-  const powerWords = /\b(power|sph|cyl|axis|number|numbr|-\d|\+\d)/i.test(message);
+  const powerWords = /\b(power|sph|cyl|axis|number|numbr|reading|readers|chalisa)\b|(^|\s)[+\-−]\d/i.test(message);
   const hindiNumbers = /\b(hazaar|hazar|sau|lakh|dedh|dhai|do|teen|char|paanch)\b/i.test(message);
   const longMessage = message.split(/\s+/).length > 30;
   return !!i.city && facts >= 2 && !(powerWords && !i.rx) && !hindiNumbers && !longMessage;
