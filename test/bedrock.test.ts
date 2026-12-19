@@ -29,8 +29,23 @@ describe("Bedrock client", () => {
     await expect(new BedrockClient({ bearer: "k" }).json(REQ)).rejects.toThrow(/no structured answer/);
   });
 
+  it("drops temperature and retries when a newer model refuses it", async () => {
+    const bodies: { inferenceConfig: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => {
+      const b = JSON.parse(String(init.body));
+      bodies.push(b);
+      if ("temperature" in b.inferenceConfig) return new Response(JSON.stringify({ message: "`temperature` is deprecated for this model." }), { status: 400 });
+      return new Response(JSON.stringify({ output: { message: { content: [{ toolUse: { input: { ok: true } } }] } } }));
+    }));
+    const c = new BedrockClient({ bearer: "k" });
+    expect((await c.json(REQ)).json).toEqual({ ok: true });
+    await c.json({ ...REQ, user: "another" });
+    expect(bodies.map((b) => "temperature" in b.inferenceConfig)).toEqual([true, false, false]);
+  });
+
   it("reports HTTP errors without the key", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("denied", { status: 403 })));
-    await expect(new BedrockClient({ bearer: "secret-key" }).json(REQ)).rejects.toThrow(/^model call failed: HTTP 403$/);
+    await expect(new BedrockClient({ bearer: "secret-key" }).json(REQ)).rejects.toThrow(/^model call failed: HTTP 403/);
+    await expect(new BedrockClient({ bearer: "secret-key" }).json(REQ)).rejects.not.toThrow(/secret-key/);
   });
 });

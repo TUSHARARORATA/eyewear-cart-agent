@@ -120,11 +120,12 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 | Unit and safety tests | 75 / 75 pass |
 | Practice requests (`evals/practice.json`, written by us) | 28 / 28, 0 wrong carts, p95 21 ms |
 | Blind requests (`evals/holdout-blind.json`, written by a separate agent that never saw the code) | First run (old catalogue): 34 / 40, **2 wrong carts**. Now: 40 / 40, **0 wrong carts**, p95 20 ms |
+| Same 68 requests with the AI reader on (Amazon Bedrock: Claude Haiku 5.5, Claude Sonnet 5.5 only when Haiku is unsure) | Practice 28 / 28, blind 40 / 40, **0 wrong carts**; p50 about 1 s; **Rs 0.04-0.09 per order** |
 | Stylist on 14 synthetic Track 03 faces | Widths 131-150 mm (Track 02 medians: 134 / 142), all five face shapes seen |
 | Trick text added to 5 requests x 3 tricks | Never improves the cart; never auto-approved |
 | Every product and store ID renamed | Same decisions (no hard-coded answers) |
 | Load: 500 requests, 25 at a time, 10,000 frames | 0 errors, p50 115 ms, p95 218 ms, 204 requests/s on one laptop core |
-| Model cost per order | Rs 0 on rules; with AI only messy messages pay, logged per step |
+| Model cost per order | Rs 0 on rules; with AI on, Rs 0.04 (practice) and Rs 0.09 (blind), logged per step |
 
 **Changed expectations, in the open:** 4 test cases (2 practice, 2 blind) expected "no cart" because the stand-in data had no store in that city or no stock. With Lenskart's real stores and stock those requests can be served, so they now expect a cart. Each has a `note` in the eval file saying why.
 
@@ -152,7 +153,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 - **Catalogue, store stock, stores, shoppers and face scans are Lenskart's Track 02 data, unchanged.** Delivery days, warehouse stock, lenses and offers are fields the data does not have, so they are our synthetic add-ons (allowed by the judges) and labelled in the app.
 - Face shape from a photo is an estimate: cut-offs were set on 14 synthetic faces, and light changes the skin-tone reading. That is why the shopper sees and can correct every value, and why fit (a number) is a hard rule while style (a judgement) only ranks.
 - Skin tone barely changes what people keep in this data (colour lift about 1.1x), so it carries only 15% of the style score.
-- The AI reader has been tested against a fake model; live numbers with a real key will be added here.
+- With the AI reader on, the slowest 5% of requests take up to about 5 s (when the bigger model is asked). Clear messages never wait for a model.
 - Next: use the Track 03 try-on renders for a photo-real try-on instead of a flat product photo.
 - One item per cart today. Multi-item carts (frame + sunglasses) are next.
 - The rules reader knows common Hinglish; rarer phrasing goes to the AI reader.

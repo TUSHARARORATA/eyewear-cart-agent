@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { runEval } from "./run.js";
 
 /**
@@ -12,10 +12,22 @@ const load = existsSync("runs/load-latest.json") ? JSON.parse(readFileSync("runs
 const firstBlindRun = existsSync("docs/data/blind-first-run.json") ? JSON.parse(readFileSync("docs/data/blind-first-run.json", "utf8")) : null;
 
 const strip = ({ file, ...s }: { file: string } & Record<string, unknown>) => s;
+
+/** Latest saved run with the AI reader on, per eval file (runs cost money, so they are not re-run here). */
+function latestAi(file: string) {
+  const runs = existsSync("runs") ? readdirSync("runs").filter((f) => /^eval-.*\.json$/.test(f)).sort().reverse() : [];
+  for (const f of runs) {
+    const r = JSON.parse(readFileSync(`runs/${f}`, "utf8"));
+    if (r.summary?.file?.endsWith(file) && /AI/.test(r.summary.mode)) return strip(r.summary);
+  }
+  return null;
+}
 const out = {
   savedAt: new Date().toISOString(),
   practice: strip(practice.summary),
   blind: strip(blind.summary),
+  practiceWithAi: latestAi("practice.json"),
+  blindWithAi: latestAi("holdout-blind.json"),
   blindFirstRun: firstBlindRun,
   blindStillFailing: blind.rows.filter((r) => !r.pass).map((r) => ({ id: r.id, expect: r.expect, got: r.got })),
   load,

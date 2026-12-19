@@ -39,11 +39,18 @@ const PRICES: Record<string, [number, number]> = {
   "us.amazon.nova-pro-v1:0": [0.8, 3.2],
   "us.anthropic.claude-haiku-4-5-20251001-v1:0": [1, 5],
   "us.anthropic.claude-sonnet-4-5-20250929-v1:0": [3, 15],
+  "us.anthropic.claude-haiku-5-5": [0.11, 0.55],
+  "us.anthropic.claude-sonnet-5-5": [2.2, 11],
+  "amazon.nova-micro-v1:0": [0.035, 0.14],
+  "amazon.nova-lite-v1:0": [0.06, 0.24],
+  "amazon.nova-pro-v1:0": [0.8, 3.2],
+  "anthropic.claude-3-5-haiku-20241022-v1:0": [0.8, 4],
+  "anthropic.claude-3-haiku-20240307-v1:0": [0.25, 1.25],
 };
 const RS_PER_USD = 86;
 
 const OPENAI_MODELS = { small: "gpt-4o-mini", big: "gpt-4o" };
-const BEDROCK_MODELS = { small: "us.amazon.nova-lite-v1:0", big: "us.anthropic.claude-haiku-4-5-20251001-v1:0" };
+const BEDROCK_MODELS = { small: "us.anthropic.claude-haiku-5-5", big: "us.anthropic.claude-sonnet-5-5" };
 export const MODELS = { small: process.env.AI_SMALL_MODEL ?? OPENAI_MODELS.small, big: process.env.AI_BIG_MODEL ?? OPENAI_MODELS.big };
 
 export function costPaise(model: string, inTok: number, outTok: number): number {
@@ -111,6 +118,10 @@ type BedrockAuth = { bearer: string } | { accessKeyId: string; secretAccessKey: 
  */
 export class BedrockClient implements LlmClient {
   private cache = new Map<string, LlmResponse>();
+  /** Newer models reject `temperature`; learned on the first refusal. */
+  private noTemperature = new Set<string>();
+  /** Some models (with built-in reasoning) refuse a forced tool; they get "auto" plus the instruction in the prompt. */
+  private noForcedTool = new Set<string>();
   constructor(private auth: BedrockAuth, private region = setting("AWS_REGION") ?? setting("AWS_DEFAULT_REGION") ?? "us-east-1") {}
 
   async json(req: LlmRequest): Promise<LlmResponse> {
@@ -120,7 +131,7 @@ export class BedrockClient implements LlmClient {
     if (hit) return { ...hit, cached: true, costPaise: 0, ms: 0 };
     const t0 = performance.now();
     const body = {
-      system: [{ text: req.system }],
+      system: [{ text: `${req.system}\n\nAnswer only by calling the ${req.schemaName} tool.` }],
       messages: [{ role: "user", content: [{ text: req.user }] }],
       inferenceConfig: { maxTokens: req.maxTokens, temperature: 0 },
       toolConfig: {
@@ -128,7 +139,23 @@ export class BedrockClient implements LlmClient {
         toolChoice: { tool: { name: req.schemaName } },
       },
     };
-    const res = await this.converse(model, body);
+    const adapt = () => {
+      if (this.noTemperature.has(model)) delete (body.inferenceConfig as { temperature?: number }).temperature;
+      if (this.noForcedTool.has(model)) (body.toolConfig as { toolChoice: object }).toolChoice = { auto: {} };
+    };
+    adapt();
+    let res: ConverseOut | undefined;
+    for (let attempt = 0; !res; attempt++) {
+      try {
+        res = await this.converse(model, body);
+      } catch (e) {
+        const msg = (e as Error).message;
+        if (attempt < 2 && /temperature/i.test(msg)) this.noTemperature.add(model);
+        else if (attempt < 2 && /tool_choice/i.test(msg)) this.noForcedTool.add(model);
+        else throw e;
+        adapt();
+      }
+    }
     const use = res.output?.message?.content?.find((c) => c.toolUse)?.toolUse;
     if (!use) throw new Error("model call failed: no structured answer");
     const out: LlmResponse = {
@@ -152,7 +179,10 @@ export class BedrockClient implements LlmClient {
         headers: { "content-type": "application/json", authorization: `Bearer ${this.auth.bearer}` },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error(`model call failed: HTTP ${res.status}`);
+      if (!res.ok) {
+        const why = ((await res.json().catch(() => ({}))) as { message?: string }).message ?? "";
+        throw new Error(`model call failed: HTTP ${res.status}${why ? ` (${why.slice(0, 160)})` : ""}`);
+      }
       return (await res.json()) as ConverseOut;
     }
     const { BedrockRuntimeClient, ConverseCommand } = await import("@aws-sdk/client-bedrock-runtime");
@@ -186,8 +216,8 @@ export function defaultClient(): LlmClient | null {
     const aws = bedrockAuth();
     if (key && process.env.AI_PROVIDER !== "bedrock") client = new OpenAiClient(key);
     else if (aws) {
-      MODELS.small = process.env.AI_SMALL_MODEL ?? BEDROCK_MODELS.small;
-      MODELS.big = process.env.AI_BIG_MODEL ?? BEDROCK_MODELS.big;
+      MODELS.small = setting("AI_SMALL_MODEL") ?? BEDROCK_MODELS.small;
+      MODELS.big = setting("AI_BIG_MODEL") ?? BEDROCK_MODELS.big;
       client = new BedrockClient(aws);
     }
   }
