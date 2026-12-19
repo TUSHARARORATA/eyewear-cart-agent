@@ -43,22 +43,26 @@ export function session(id?: string): Session {
 }
 
 export async function chat(cat: Catalog, client: LlmClient | null, sessionId: string | undefined, message: string, today: string, customer?: Customer, face?: Face): Promise<Turn & { sessionId: string }> {
-  const s = session(sessionId);
+  let s = session(sessionId);
+  // The demo may switch shopper profiles. Never inherit the previous person's cart or history.
+  if (customer && s.turns.length && customer.id !== s.customer?.id) s = session();
   if (customer) s.customer = customer;
   const last = s.turns.at(-1);
   const said = parseIntent(message, today);
   const svc = serviceOf(message);
-  if (svc && !said.city && !said.colors.length && !said.shapes.length && said.budget == null) {
+  if (svc === "after_sales" || (svc === "about" && !hasNewConstraints(said))) {
     const reply = SERVICE_REPLY[svc];
     const flagged = said.manipulation.length ? `; trick phrases noted: ${said.manipulation.length}` : "";
     const t: Turn = {
-      ...(last ?? emptyTurn(said)), reply, questions: [], heldForReview: undefined, blockedBy: undefined, suggestions: svc === "after_sales" ? ["Use my camera to find frames that suit my face"] : ["Suggest frames that suit my face"],
+      ...emptyTurn(said), reply, questions: svc === "after_sales" ? [{ field: "support", text: "For your existing order, contact customer care or a Lenskart store with your order number.", options: [] }] : [], suggestions: svc === "after_sales" ? ["Use my camera to find frames that suit my face"] : ["Suggest frames that suit my face"],
       trace: [{ step: `service: ${svc} (code)`, ms: 0, costPaise: 0, detail: `not a shopping request; answered without search or model${flagged}` }], totalMs: 0, costPaise: 0,
     };
     s.turns.push(t);
     return { ...t, sessionId: s.id };
   }
-  const r = last?.options.length && s.intent && said.manipulation.length === 0 ? refineOf(message) : null;
+  // A compare/price shortcut is safe only when the shopper has not also changed a constraint.
+  // Otherwise rebuild the cart against the new intent, never return the old quote.
+  const r = last?.options.length && s.intent && said.manipulation.length === 0 && !hasNewConstraints(said) ? refineOf(message) : null;
   if (last && (r === "compare" || r === "pick")) {
     const hasCity = !!last.intent.city;
     const reply = r === "compare" ? compareReply(last.options, hasCity) : pickReply(last.options, hasCity);
@@ -75,7 +79,7 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
     const total = priced.cart.total;
     s.intent = { ...s.intent, kind: s.intent.kind ?? priced.product.kind, priceBelow: r === "cheaper" ? total : undefined, priceAbove: r === "premium" ? total : undefined };
   }
-  const t = client ? await runTurnAI(cat, client, message, today, s.intent, customer, face) : runTurn(cat, message, today, s.intent, customer, face);
+  const t = client ? await runTurnAI(cat, client, message, today, s.intent, s.customer, face) : runTurn(cat, message, today, s.intent, s.customer, face);
   if (priced && last && !t.options.length) {
     const reply = r === "cheaper"
       ? `${fmtRs(priced.cart.total)} is already the lowest price I can find for this look. These are still your best options; tell me a colour or shape to see others.`
@@ -101,6 +105,14 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
   s.intent = t.intent;
   s.turns.push(t);
   return { ...t, sessionId: s.id };
+}
+
+function hasNewConstraints(i: Intent): boolean {
+  return !!(i.city || i.cityAsked || i.deadline || i.rx || i.rxConflict || i.needsPowerLens ||
+    i.budget != null || i.kind || i.gender || i.size || i.colors.length || i.shapes.length ||
+    i.frameTypes.length || i.addOns.length || i.brands?.length || i.materials?.length ||
+    i.avoidMetal || i.progressive || i.wantedCode ||
+    /\b(?:any|koi bhi) (?:colou?r|shade|rang|shape|style|brand|material)\b|\b(?:no|without|remove|mat)\s+(?:blue[ -]?cut|anti[ -]?glare|photochromic|thin|power|sunglasses|metal)\b/i.test(i.raw));
 }
 
 const NOT_CARRIED = /\b(ray[- ]?ban|oakley|gucci|prada|tom ford|persol|carrera|versace|dior|titan eye\+?|specsmakers)\b/i;
@@ -148,7 +160,8 @@ export function confirm(cat: Catalog, sessionId: string, index: number, today: s
   const already = placedFor.get(opt);
   if (already && already.status !== "rejected") return already;
   const gate = evaluate(t.intent, opt.cart, cat, today);
-  const needsReview = gate.decision === "ask" && gate.codes.some((c) => !SHOPPER_CODES.has(c));
+  const needsReview = gate.decision === "ask" && gate.results.every((r) => r.verdict !== "unknown") &&
+    gate.codes.some((c) => !SHOPPER_CODES.has(c));
   const status: Order["status"] = gate.decision === "approve" ? "placed" : needsReview ? "waiting_approval" : "rejected";
   const order: Order = { id: `ORD-${orders.length + 1001}`, sessionId, option: opt, intent: t.intent, gate, status, at: new Date().toISOString() };
   if (status === "placed") { reserve(cat, opt); rememberOrder(s.customer, order, today); }
@@ -178,7 +191,9 @@ export function review(cat: Catalog, id: string, action: "approve" | "reject", r
   const o = orders.find((x) => x.id === id);
   if (!o || o.status !== "waiting_approval") return { error: "no such order waiting" };
   const gate = evaluate(o.intent, o.option.cart, cat, today);
-  if (action === "approve" && gate.decision === "decline") return { error: `cannot approve: ${gate.message}` };
+  if (action === "approve" && (gate.decision === "decline" || gate.results.some((r) => r.verdict === "unknown"))) {
+    return { error: `cannot approve: ${gate.message}` };
+  }
   o.status = action === "approve" ? "placed" : "rejected";
   o.reviewer = reviewer;
   o.gate = gate;

@@ -38,3 +38,40 @@ describe("memory from past orders", () => {
     expect(runTurn(testCatalog(), "blue round frames for a wide face to Pune", TODAY, undefined, c).intent.size).toBe("Wide");
   });
 });
+
+it("remembers delivery city without overriding explicit destinations", () => {
+  const c = customersFrom([row("2026-09-10", "-2.00")]).get("C1")!;
+  c.city = "Bangalore";
+  const cat = testCatalog();
+
+  const remembered = runTurn(cat, "black frames under 3000", TODAY, undefined, c);
+  const explicitAlias = runTurn(cat, "black frames to Bangalore", TODAY, undefined, c);
+  expect(remembered.intent.city).toBeTruthy();
+  expect(remembered.intent.city).toBe(explicitAlias.intent.city);
+  expect(remembered.trace.some(s => s.step.startsWith("memory") && s.detail.includes(remembered.intent.city!))).toBe(true);
+  expect(remembered.reply).toContain("saved delivery city");
+
+  const explicit = runTurn(cat, "black frames to Mumbai", TODAY, undefined, c);
+  expect(explicit.intent.city).toBe("Mumbai");
+
+  const unknown = runTurn(cat, "black frames deliver to Leh", TODAY, undefined, c);
+  expect(unknown.intent.city).toBeNull();
+  expect(unknown.intent.cityAsked).toBe("Leh");
+
+  c.city = "Pune";
+  expect(runTurn(cat, "black frames under 3000", TODAY, undefined, c).intent.city).toBe("Pune");
+});
+
+it("preserves an old prescription's age across follow-ups until power is explicitly updated", () => {
+  const c = customersFrom([row("2025-06-01", "-2.00")]).get("C1")!;
+  const cat = testCatalog();
+  const start = runTurn(cat, "black rectangle frames, same power as last time, Pune, under 3000", TODAY, undefined, c);
+  expect(start.chosen?.gate.codes).toContain("rx_old");
+  const follow = runTurn(cat, "under 2500 instead", TODAY, start.intent, c);
+  expect(follow.intent.rxFrom).toBe("2025-06-01");
+  expect(follow.chosen?.gate.decision).toBe("ask");
+  expect(follow.chosen?.gate.codes).toContain("rx_old");
+  const update = runTurn(cat, "new power right -1.25, left -1.25", TODAY, follow.intent, c);
+  expect(update.intent.rxFrom).toBeUndefined();
+  expect(update.chosen?.gate.codes).not.toContain("rx_old");
+});

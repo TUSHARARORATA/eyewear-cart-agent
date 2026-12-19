@@ -78,13 +78,13 @@ const stock: Check = ({ cart, cat }) => {
 };
 
 const delivery: Check = ({ intent, cart, cat, today }) => {
+  if (intent.deadline && intent.deadline < today) {
+    return r("delivery", "violation", "deadline_past", `${fmtDay(intent.deadline)} has already passed`, "tell me the date you need them by");
+  }
   if (!intent.city && intent.cityAsked) {
     return r("delivery", "violation", "city_not_served", `we do not deliver to ${intent.cityAsked} yet`, `pick a city with a Lenskart store, like ${NEAR_CITY_HINT}`);
   }
   if (!intent.city) return r("delivery", "unknown", "city_missing", "no delivery city given", "tell us the city");
-  if (intent.deadline && intent.deadline < today) {
-    return r("delivery", "unknown", "deadline_past", `${fmtDay(intent.deadline)} has already passed`, "tell me the date you need them by");
-  }
   if (cart.city.toLowerCase() !== intent.city.toLowerCase()) {
     return r("delivery", "violation", "wrong_city", `cart ships to ${cart.city}, you asked for ${intent.city}`);
   }

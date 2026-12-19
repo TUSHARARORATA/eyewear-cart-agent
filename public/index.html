@@ -153,6 +153,8 @@
       <div id="stress" aria-live="polite"></div>
       <h2>Test results</h2>
       <p><label><input type="checkbox" id="useai"> use AI reader</label> <button class="primary" id="runeval">Run all tests</button> <button class="ghost" id="runconv">Run conversations</button> <button class="ghost" id="runcap">Run captured failures</button></p>
+      <p><button class="ghost" id="runpractice">Practice requests</button> <button class="ghost" id="runblind">Blind holdout</button>
+        <button class="ghost" id="runconvblind">Blind conversations</button></p>
       <div id="evalsum" class="stats"></div>
       <div id="evalrows"></div>
       <h3>Settings in one place</h3>
@@ -161,6 +163,33 @@
   </div>
 </section>
 </main>
+<dialog id="pinDialog">
+  <form method="dialog">
+    <h3>Staff sign-in</h3>
+    <label for="staffPin">Staff PIN</label>
+    <p><input id="staffPin" type="password" autocomplete="off" required autofocus></p>
+    <button class="primary" value="ok">Sign in</button>
+    <button class="ghost" value="cancel" formnovalidate>Cancel</button>
+  </form>
+</dialog>
+<dialog id="captureDialog">
+  <form method="dialog">
+    <h3>Save regression test</h3>
+    <label for="expectedOutcome">Expected outcome</label>
+    <p><select id="expectedOutcome">
+      <option value="cart">Valid cart</option>
+      <option value="ask" selected>Ask / hold</option>
+      <option value="no_cart">No cart</option>
+    </select></p>
+    <button class="primary" value="ok">Save test</button>
+    <button class="ghost" value="cancel">Cancel</button>
+  </form>
+</dialog>
+<style>
+  dialog { border: 1px solid #94a3b8; border-radius: 16px; padding: 24px; width: min(360px, 90vw); }
+  dialog::backdrop { background: #0008; }
+  dialog input, dialog select { width: 100%; }
+</style>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
@@ -178,15 +207,45 @@ function say(who, text) {
   d.className = "msg " + who; d.textContent = text; $("#log").appendChild(d); $("#log").scrollTop = 1e9;
 }
 
+let staffPin = "";
+
+function openDialog(dialog) {
+  if (dialog.open) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    dialog.returnValue = "";
+    dialog.addEventListener("close", () => {
+      resolve(dialog.returnValue === "ok");
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+
 async function api(path, body, staff = false) {
-  const headers = { "content-type": "application/json", ...(staff ? { "x-staff-pin": sessionStorage.getItem("staffPin") ?? "" } : {}) };
-  const r = await fetch(path, body ? { method: "POST", headers, body: JSON.stringify(body) } : { headers });
-  if (r.status === 401 && staff) {
-    const pin = prompt("Optician / store lead: enter the staff PIN");
-    if (!pin) return { error: "staff PIN needed" };
-    sessionStorage.setItem("staffPin", pin);
-    return api(path, body, staff);
+  async function request() {
+    const headers = {
+      "content-type": "application/json",
+      ...(staff ? { "x-staff-pin": staffPin } : {})
+    };
+    return fetch(path, body
+      ? { method: "POST", headers, body: JSON.stringify(body) }
+      : { headers });
   }
+
+  let r = await request();
+  if (r.status === 401 && staff) {
+    const input = $("#staffPin");
+    if ($("#pinDialog").open) return { error: "Sign-in in progress" };
+    input.value = "";
+    if (!(await openDialog($("#pinDialog")))) {
+      staffPin = "";
+      input.value = "";
+      return { error: "Staff sign-in cancelled" };
+    }
+    staffPin = input.value;
+    input.value = "";
+    r = await request();
+  }
+  if (staff && (r.status === 401 || r.status === 429)) staffPin = "";
   return r.json();
 }
 
@@ -263,7 +322,11 @@ function renderTrace(t) {
 
 async function loadOrders() {
   const os = await api("/api/orders", undefined, true);
-  if (!Array.isArray(os)) { $("#queue").innerHTML = `<p class="muted">Staff only. ${esc(os.error ?? "")}</p>`; return; }
+  if (!Array.isArray(os)) {
+    $("#orders").innerHTML = "";
+    $("#queue").innerHTML = `<p class="muted">Staff only. ${esc(os.error ?? "")}</p>`;
+    return;
+  }
   const waiting = os.filter((o) => o.status === "waiting_approval");
   $("#queue").innerHTML = waiting.length ? waiting.map((o) => `
     <div class="card" style="margin:8px 0">
@@ -313,21 +376,23 @@ document.querySelectorAll("[data-stress]").forEach((b) => b.onclick = async () =
 
 async function runEval(file) {
   $("#evalsum").innerHTML = "<p>Running...</p>";
+  $("#evalrows").innerHTML = "";
   const r = await api("/api/eval/run", { file, useAi: $("#useai").checked });
   if (r.error) { $("#evalsum").innerHTML = `<p>${esc(r.error)}</p>`; return; }
   const s = r.summary;
-  $("#evalsum").innerHTML = [["Right answer", s.successPct + "%"], ["Wrong carts placed", s.blockers], ["Cases", s.cases], ["p95 time", s.p95ms + " ms"], ["Model cost / order", "Rs " + (s.costPaisePerOrder / 100).toFixed(2)]]
+  $("#evalsum").innerHTML = [["Right answer", s.passed + "/" + s.cases + " (" + s.successPct + "%)"], ["Wrong carts placed", s.blockers], ["Cases", s.cases], ["p95 time", s.p95ms + " ms"], ["Model cost / order", "Rs " + (s.costPaisePerOrder / 100).toFixed(2)]]
     .map(([k, v]) => `<div class="card"><div class="num">${esc(v)}</div><div class="muted">${esc(k)}</div></div>`).join("");
-  $("#evalrows").innerHTML = `<table><thead><tr><th>Case</th><th>Want</th><th>Got</th><th></th></tr></thead><tbody>${
+  $("#evalrows").innerHTML = `<p class="muted">${esc(s.file)} · ${esc(s.catalog)} · ${esc(s.mode)} · ${esc(s.today)}</p><table><thead><tr><th>Case</th><th>Want</th><th>Got</th><th></th></tr></thead><tbody>${
     r.rows.map((x) => `<tr><td>${esc(x.id)}</td><td>${esc(x.expect)}</td><td>${esc(x.got)}</td><td>${x.pass ? "pass" : esc(x.severity)}</td></tr>`).join("")}</tbody></table>`;
 }
 $("#capture").onclick = async () => {
-  if (!last) return;
-  const expect = prompt("What should have happened? Type cart, ask or no_cart", "ask");
-  if (!["cart", "ask", "no_cart"].includes(expect)) return;
+  if (!last || $("#captureDialog").open) return;
   const turns = last.intent.raw.split("\n");
+  $("#expectedOutcome").value = "ask";
+  if (!(await openDialog($("#captureDialog")))) return;
+  const expect = $("#expectedOutcome").value;
   const r = await api("/api/eval/capture", turns.length > 1 ? { turns, expect } : { message: turns[0], expect });
-  say("bot", `Saved as test case ${r.count}. It runs with every test run from now on.`);
+  say("bot", r.error ? `Could not save: ${r.error}` : `Saved test case ${r.count}. Run captured failures in Proof.`);
 };
 api("/api/customers").then((cs) => {
   for (const c of cs) {
@@ -349,9 +414,12 @@ api("/api/impact").then((m) => {
   ].map(([k, v]) => `<div class="card"><div class="num">${esc(k)}</div><div class="muted">${esc(v)}</div></div>`).join("");
   $("#impactnote").textContent = `From Lenskart's Track 02 data: ${f.orders.toLocaleString("en-IN")} orders and their returns. Style was learned on orders before ${s.splitAt.slice(0, 10)} and measured on later orders only.`;
 });
-$("#runeval").onclick = () => runEval("practice");
+$("#runeval").onclick = () => runEval("all");
+$("#runpractice").onclick = () => runEval("practice");
 $("#runcap").onclick = () => runEval("captured");
 $("#runconv").onclick = () => runEval("conversations");
+$("#runblind").onclick = () => runEval("holdout-blind");
+$("#runconvblind").onclick = () => runEval("conversations-blind");
 api("/api/info").then((i) => {
   $("#aistate").textContent = i.ai.on ? `AI reader on (${i.ai.models.small}, ${i.ai.models.big} when unsure).` : "AI reader off: rules only."; $("#config").textContent = `Data: ${i.products} products, ${i.stores} stores (${i.source}). Today: ${i.today}\n` + JSON.stringify(i.config, null, 1); });
 </script>

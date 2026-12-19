@@ -1,4 +1,4 @@
-import { Catalog, Face, GateResult, Intent, fmtRs } from "../types.js";
+import { Catalog, Face, GateResult, Intent, fmtDay, fmtRs } from "../types.js";
 import { mergeIntent, parseIntent } from "../intent/parse.js";
 import { BuildResult, Option, buildCarts, chooseLens } from "../cart/build.js";
 import { bestShapes } from "../style/style.js";
@@ -17,7 +17,7 @@ export interface Step {
 }
 
 export interface Question {
-  field: "city" | "rx";
+  field: "city" | "rx" | "support";
   text: string;
   options: string[];
 }
@@ -70,7 +70,12 @@ export function runTurn(cat: Catalog, message: string, today: string, prev?: Int
     const now = parseIntent(message, today);
     return prev ? mergeIntent(prev, now) : now;
   }, intentSummary);
-  return decide(cat, remember(read, customer, message, trace, face), today, trace, t0);
+  const remembered = remember(read, customer, message, today, trace, face);
+  const turn = decide(cat, remembered, today, trace, t0);
+  if (!read.city && remembered.city) {
+    turn.reply = `Using your saved delivery city, ${remembered.city}. Tell me if it has changed. ${turn.reply}`;
+  }
+  return turn;
 }
 
 /** Turn with the AI reader and guard model when a client is given; falls back to rules inside `understand`. */
@@ -80,23 +85,38 @@ export async function runTurnAI(cat: Catalog, client: LlmClient | null, message:
   const read = prev ? mergeIntent(prev, now) : now;
   const trace: Step[] = [...steps];
   trace.push({ step: "understood as", ms: 0, costPaise: 0, detail: intentSummary(read) });
-  return decide(cat, remember(read, customer, message, trace, face), today, trace, t0);
+  const remembered = remember(read, customer, message, today, trace, face);
+  const turn = decide(cat, remembered, today, trace, t0);
+  if (!read.city && remembered.city) {
+    turn.reply = `Using your saved delivery city, ${remembered.city}. Tell me if it has changed. ${turn.reply}`;
+  }
+  return turn;
 }
 
-function remember(read: Intent, customer: Customer | undefined, message: string, trace: Step[], face?: Face): Intent {
+function remember(read: Intent, customer: Customer | undefined, message: string, today: string, trace: Step[], face?: Face): Intent {
   let intent = read;
   if (face) {
     intent = { ...intent, face };
     trace.push({ step: "face (camera)", ms: 0, costPaise: 0, detail: `${face.shape} face${face.skinTone ? `, ${face.skinTone}` : ""}${face.fitMinMm != null ? `, fits ${face.fitMinMm}-${face.fitMaxMm} mm` : ""}` });
   }
   if (!customer) return intent;
-  const m = recall(intent, customer, message);
+  const m = recall(intent, customer, message, today);
   trace.push({ step: "memory: past orders", ms: 0, costPaise: 0, detail: m.notes.length ? `used ${m.notes.join("; ")}` : `${customer.purchases.length} past orders; nothing needed` });
   return m.intent;
 }
 
 /** Everything after reading is code: search, price, gate. No model can change a decision here. */
 function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: number): Turn {
+  // A hard deadline that has passed is impossible, not a quote that can be approved.
+  // Keep the intent so a corrected delivery date can recover the conversation.
+  if (intent.deadline && intent.deadline < today) {
+    const reply = `No cart can meet this deadline: ${fmtDay(intent.deadline)} has already passed. Tell me the new date you need them by and I'll check again.`;
+    trace.push({ step: "check delivery deadline (code)", ms: 0, costPaise: 0, detail: "deadline_past" });
+    trace.push({ step: "reply", ms: 0, costPaise: 0, detail: reply.slice(0, 120) });
+    return { intent, questions: [], options: [], chosen: null, reply, suggestions: [],
+      blockedBy: ["deadline_past"], build: { misses: [], nearest: [], considered: 0 }, trace,
+      totalMs: Math.round((performance.now() - t0) * 100) / 100, costPaise: trace.reduce((sum, x) => sum + x.costPaise, 0) };
+  }
   const rxIssues = timed(trace, "check prescription first (code)", () => rxBlockers(intent, today),
     (x) => x.length ? x.map((c) => c.code).join(", ") : "nothing blocking");
   if (rxIssues.length) {
@@ -110,10 +130,8 @@ function decide(cat: Catalog, intent: Intent, today: string, trace: Step[], t0: 
       blockedBy: rxIssues.map((c) => c.code), build: { misses: [], nearest: [], considered: 0 }, trace, totalMs, costPaise: trace.reduce((s, x) => s + x.costPaise, 0) };
   }
 
-  // A date that has passed: show carts without it, and the gate (which still sees it) asks for a new date.
-  const searchFor = intent.deadline && intent.deadline < today ? { ...intent, deadline: null } : intent;
   const questions = questionsFor(intent);
-  const build = timed(trace, "search + build carts (code)", () => buildCarts(cat, searchFor, today),
+  const build = timed(trace, "search + build carts (code)", () => buildCarts(cat, intent, today),
     (b) => `${b.considered} items checked, ${b.options.length} carts fit${b.misses.length ? `; misses: ${b.misses.map((m) => `${m.code} ${m.count}`).join(", ")}` : ""}`);
 
   const options = timed(trace, "gate: check every cart (code)", () => build.options.map((o) => ({ ...o, gate: evaluate(intent, o.cart, cat, today) })),

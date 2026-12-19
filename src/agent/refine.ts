@@ -75,6 +75,8 @@ export function pickReply(opts: Shown[], hasCity = true): string {
   if (!opts.length) return "There is nothing to pick from yet. Tell me what you're looking for.";
   const i = pickIndex(opts);
   const o = opts[i];
+  if (!hasCity) return `I can suggest trying on ${o.product.name}, but tell me your city before I can verify delivery or place an order.`;
+  if (o.gate.decision !== "approve") return `I can suggest trying on ${o.product.name}, but no cart is ready to order yet. ${o.gate.message}`;
   const why = o.style?.why ? o.style.why : `it is the best match for what you asked, and ${o.product.sold} people bought it`;
   return `I'd pick number ${i + 1}, ${o.product.name}: ${why}. It is ${fmtRs(o.cart.total)}, ${hasCity ? `arrives ${fmtDay(o.cart.etaDate)}` : "in stock (tell me your city for the delivery date)"}. Tap Confirm on it, or Try on first.`;
 }

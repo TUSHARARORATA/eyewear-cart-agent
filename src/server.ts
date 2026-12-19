@@ -3,7 +3,8 @@ import { serve } from "@hono/node-server";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { loadCatalog } from "./data/catalog.js";
 import { chat, confirm, orders, review } from "./agent/session.js";
-import { runEval } from "./eval/run.js";
+import { runEval, runAllEval } from "./eval/run.js";
+import { evalFile } from "./eval/files.js";
 import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
 import { FACTORS, FACTORS_WITH_FACE } from "./cart/build.js";
 import { STYLE_WEIGHTS } from "./style/style.js";
@@ -65,7 +66,7 @@ function staffCheck(pin: string | undefined): { body: { error: string }; status:
   const now = Date.now();
   while (badPins.length && now - badPins[0] > 60000) badPins.shift();
   if (badPins.length >= MAX_BAD_PINS_PER_MINUTE) return { body: { error: "too many wrong PINs; try again in a minute" }, status: 429 };
-  if (pin && pin.length === STAFF_PIN.length && timingSafeEqual(Buffer.from(pin), Buffer.from(STAFF_PIN))) return null;
+  if (pin && Buffer.byteLength(pin) === Buffer.byteLength(STAFF_PIN) && timingSafeEqual(Buffer.from(pin), Buffer.from(STAFF_PIN))) return null;
   if (pin) badPins.push(now);
   return { body: { error: "staff only: an optician or store lead must sign in with the staff PIN" }, status: 401 };
 }
@@ -84,7 +85,8 @@ app.post("/api/orders/:id/review", async (c) => {
 
 app.post("/api/eval/run", async (c) => {
   const { file, useAi } = await c.req.json<{ file?: string; useAi?: boolean }>().catch(() => ({ file: undefined, useAi: false }));
-  const f = file === "captured" ? CAPTURED : file === "conversations" ? "evals/conversations.json" : "evals/practice.json";
+  if (file === "all") return c.json(await runAllEval(process.env.EVAL_TODAY ?? "2026-12-19", useAi ? ai : null));
+  const f = evalFile(file);
   if (!existsSync(f)) return c.json({ error: "no cases yet" }, 404);
   return c.json(await runEval(f, process.env.EVAL_TODAY ?? "2026-12-19", useAi ? ai : null));
 });

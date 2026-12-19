@@ -6,6 +6,7 @@ import { LlmClient, MODELS, defaultClient } from "../ai/llm.js";
 import { Catalog, Intent } from "../types.js";
 import { stockAt } from "../cart/rules.js";
 import { chat } from "../agent/session.js";
+import { ALL_EVAL_FILES } from "./files.js";
 
 /**
  * Scores the agent on a labelled request file. One command: npm run eval [file] [today].
@@ -77,8 +78,7 @@ function pct(xs: number[], p: number): number {
   return s.length ? s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))] : 0;
 }
 
-export async function runEval(file: string, today: string, client: LlmClient | null = null) {
-  const cat = loadCatalog();
+export async function runEval(file: string, today: string, client: LlmClient | null = null, cat: Catalog = loadCatalog()) {
   const cases: Case[] = JSON.parse(readFileSync(file, "utf8"));
   const rows = [];
   for (const k of cases) {
@@ -102,6 +102,12 @@ export async function runEval(file: string, today: string, client: LlmClient | n
     const severity = problems.length ? "blocker" : !pass && got === "cart" ? "blocker" : !pass ? "minor" : "";
     rows.push({ id: k.id, expect: k.expect, why: k.why ?? null, got, codes, pass, severity, problems, ms, costPaise, reply: t.reply });
   }
+  return summarize(file, today, cat, client, rows);
+}
+
+type EvalRow = { id: string; expect: string; why: string | null; got: string; codes: string[]; pass: boolean; severity: string; problems: string[]; ms: number; costPaise: number; reply: string };
+
+function summarize(file: string, today: string, cat: Catalog, client: LlmClient | null, rows: EvalRow[]) {
   const passed = rows.filter((r) => r.pass).length;
   const summary = {
     file, today, catalog: cat.source, mode: client ? `rules + AI (${MODELS.small} / ${MODELS.big})` : "rules only", cases: rows.length, passed,
@@ -111,6 +117,16 @@ export async function runEval(file: string, today: string, client: LlmClient | n
     costPaisePerOrder: rows.reduce((s, r) => s + r.costPaise, 0) / rows.length,
   };
   return { summary, rows };
+}
+
+/** Dashboard evidence across all four unchanged, prewritten sets. Captured cases stay separate. */
+export async function runAllEval(today: string, client: LlmClient | null = null, cat: Catalog = loadCatalog()) {
+  const rows: EvalRow[] = [];
+  for (const file of ALL_EVAL_FILES) {
+    const r = await runEval(file, today, client, cat);
+    rows.push(...r.rows);
+  }
+  return summarize("all four suites", today, cat, client, rows);
 }
 
 if (process.argv[1]?.endsWith("run.ts")) {

@@ -73,7 +73,7 @@ Needs Node 20 or newer.
 
 ```bash
 npm install
-npm test                          # 118 tests, no data or key needed
+npm test                          # 132 tests, no data or key needed
 python scripts/prep_track2.py /path/to/track2/public /path/to/data/track2   # once (pandas, pyarrow)
 DATA_DIR=/path/to/data npm start  # http://localhost:8787
 ```
@@ -126,10 +126,10 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 
 | Test | Result |
 |---|---|
-| Unit and safety tests | 118 / 118 pass |
+| Unit and safety tests | Recorded: 118 / 118 pass; updated code: 132 / 132 pass on the built-in test fixtures |
 | Conversations (`evals/conversations.json`): 18 multi-turn chats with the judges' stress tests, checked against hand-written facts (price cap, city, colour, add-on removed, reply wording), not the agent's own reading. Written by us after a review found bugs, so these are regression tests | 18 / 18, 0 wrong carts. One expectation was corrected, with a note in the file: CYL -7 is past the online limit, so "no" is right, not "ask" |
 | Practice requests (`evals/practice.json`, written by us) | 28 / 28, 0 wrong carts, p95 21 ms |
-| Blind conversations (`evals/conversations-blind.json`, 15 multi-turn chats written by a separate agent that never saw the code: Hinglish, Hindi script, coupons, haggling, past dates, prescriptions) | First run: 14 / 15, **0 wrong carts**. It then caught a real bug ("prescription dated 2 Nov" was read as the delivery date), now fixed and tested. Now 14 / 15: the one left is a label we disagree with on purpose. For a date that has already passed, the writer expects "no cart"; we hold the cart and ask for a new date, so the shopper is not lost |
+| Blind conversations (`evals/conversations-blind.json`, 15 multi-turn chats written by a separate agent that never saw the code: Hinglish, Hindi script, coupons, haggling, past dates, prescriptions) | First run: 14 / 15, **0 wrong carts**. It then caught a real bug ("prescription dated 2 Nov" was read as the delivery date), now fixed and tested. Recorded result: 14 / 15. The remaining past-date case is now fixed: no impossible quote is shown, and the reply asks the shopper for a new date. Its original label passes in the built-in fixture regression; rerun the full catalogue suite to verify the updated score |
 | Blind requests (`evals/holdout-blind.json`, written by a separate agent that never saw the code) | First run (old catalogue): 34 / 40, **2 wrong carts**. Now: 40 / 40, **0 wrong carts**, p95 20 ms |
 | Same 68 requests with the AI reader on (Amazon Bedrock: Claude Haiku 5.5, Claude Sonnet 5.5 only when Haiku is unsure) | Practice 28 / 28, blind 40 / 40, conversations 18 / 18, **0 wrong carts**. Median reply 4 ms (practice) to 0.9 s (blind); **Rs 0.03-0.08 per message on average**, Rs 0.22 per whole conversation. A long or messy prescription message can cost up to about Rs 0.70 when the big model is needed; no turn can pass Rs 1 |
 | Returns it would have prevented (169,837 real Track 02 orders) | Fit check blocks 92.6% of "size doesn't fit" returns. Shapes that rarely suit a face got 44% more "didn't suit me" returns (4.05% vs 2.81%), measured on later orders than the stylist learned from |
@@ -139,7 +139,9 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 | Load: 500 requests, 25 at a time, 10,000 frames | 0 errors, p50 115 ms, p95 218 ms, 204 requests/s on one laptop core |
 | Model cost per message | Rs 0 on rules; with AI on, Rs 0.03 (practice) to Rs 0.08 (blind) on average, Rs 0.22 per whole conversation, hard cap Rs 1 per message, logged per step |
 
-**Changed expectations, in the open:** 4 test cases (2 practice, 2 blind) expected "no cart" because the stand-in data had no store in that city or no stock. With Lenskart's real stores and stock those requests can be served, so they now expect a cart. Each has a `note` in the eval file saying why.
+The Proof dashboard now exposes all four original evaluation sets, together or individually. An aggregate score uses all 101 labelled cases; the source catalogue and mode are displayed. Updated real-catalogue scores are pending a rerun. No labels were changed in this update.
+
+**Changed expectations, in the open (previous revisions):** 4 test cases (2 practice, 2 blind) expected "no cart" because the stand-in data had no store in that city or no stock. With Lenskart's real stores and stock those requests can be served, so they now expect a cart. Each has a `note` in the eval file saying why.
 
 **What the blind set caught:** budgets written as "₹99" or "sirf 120 rupees" were dropped, so the agent ignored the budget. Now any stated amount is a limit, and these cases are permanent tests.
 

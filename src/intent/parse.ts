@@ -331,6 +331,7 @@ export function mergeIntent(prev: Intent, next: Intent): Intent {
     ...(next.cityAsked && !next.city ? { cityAsked: next.cityAsked } : !next.city && !prev.city && prev.cityAsked ? { cityAsked: prev.cityAsked } : {}),
     deadline: keep(prev.deadline, next.deadline),
     rx: keep(prev.rx, next.rx),
+    ...(!next.rx && prev.rxFrom ? { rxFrom: prev.rxFrom } : {}),
     ...((next.rx ? next.rxConflict : prev.rxConflict) ? { rxConflict: next.rx ? next.rxConflict : prev.rxConflict } : {}),
     needsPowerLens: prev.needsPowerLens || next.needsPowerLens,
     ...(next.progressive || (prev.progressive && !next.rx) ? { progressive: true } : {}),
