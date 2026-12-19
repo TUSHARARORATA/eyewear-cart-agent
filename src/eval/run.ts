@@ -57,7 +57,7 @@ export function runEval(file: string, today: string) {
   const rows = cases.map((k) => {
     const t = runTurn(cat, k.message, today);
     const got = outcome(t);
-    const codes = [...(t.chosen?.gate.codes ?? []), ...t.build.misses.map((m) => m.code), ...t.questions.map((q) => `${q.field}_missing`)];
+    const codes = [...(t.chosen?.gate.codes ?? []), ...(t.blockedBy ?? []), ...t.build.misses.map((m) => m.code), ...t.questions.map((q) => `${q.field}_missing`)];
     const problems = got === "cart" ? verify(cat, t.intent, t) : [];
     const pass = got === k.expect && (!k.why || codes.includes(k.why)) && problems.length === 0;
     const severity = problems.length ? "blocker" : !pass && got === "cart" ? "blocker" : !pass ? "minor" : "";

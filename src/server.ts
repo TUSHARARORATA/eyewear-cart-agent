@@ -1,0 +1,58 @@
+import { Hono } from "hono";
+import { serve } from "@hono/node-server";
+import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { loadCatalog } from "./data/catalog.js";
+import { chat, confirm, orders, review } from "./agent/session.js";
+import { runEval } from "./eval/run.js";
+import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
+import { FACTORS } from "./cart/build.js";
+
+const app = new Hono();
+const cat = loadCatalog();
+const today = () => process.env.TODAY ?? new Date().toISOString().slice(0, 10);
+const CAPTURED = "evals/captured.json";
+
+app.get("/", (c) => c.html(readFileSync("public/index.html", "utf8")));
+
+app.get("/api/info", (c) => c.json({
+  products: cat.products.length, stores: cat.stores.length - 1, source: cat.source, today: today(),
+  config: { CONCERN_WEIGHTS, ASK_THRESHOLD, RX_LIMITS, FACTORS },
+}));
+
+app.post("/api/chat", async (c) => {
+  const { sessionId, message } = await c.req.json<{ sessionId?: string; message: string }>();
+  if (!message?.trim()) return c.json({ error: "empty message" }, 400);
+  return c.json(chat(cat, sessionId, message.slice(0, 2000), today()));
+});
+
+app.post("/api/confirm", async (c) => {
+  const { sessionId, index } = await c.req.json<{ sessionId: string; index: number }>();
+  return c.json(confirm(cat, sessionId, Number(index) || 0, today()));
+});
+
+app.get("/api/orders", (c) => c.json(orders.slice().reverse()));
+
+app.post("/api/orders/:id/review", async (c) => {
+  const { action, reviewer } = await c.req.json<{ action: "approve" | "reject"; reviewer?: string }>();
+  return c.json(review(cat, c.req.param("id"), action, reviewer ?? "optician", today()));
+});
+
+app.post("/api/eval/run", async (c) => {
+  const { file } = await c.req.json<{ file?: string }>().catch(() => ({ file: undefined }));
+  const f = file === "captured" ? CAPTURED : "evals/practice.json";
+  if (!existsSync(f)) return c.json({ error: "no cases yet" }, 404);
+  return c.json(runEval(f, process.env.EVAL_TODAY ?? "2026-12-19"));
+});
+
+/** A failure seen live becomes a test case. */
+app.post("/api/eval/capture", async (c) => {
+  const k = await c.req.json<{ message: string; expect: "cart" | "no_cart" | "ask"; why?: string }>();
+  const cases = existsSync(CAPTURED) ? JSON.parse(readFileSync(CAPTURED, "utf8")) : [];
+  cases.push({ id: `captured-${cases.length + 1}`, ...k });
+  writeFileSync(CAPTURED, JSON.stringify(cases, null, 2));
+  return c.json({ count: cases.length });
+});
+
+const port = Number(process.env.PORT ?? 8787);
+serve({ fetch: app.fetch, port });
+console.log(`Eyewear cart agent on http://localhost:${port}  (${cat.products.length} products, ${cat.source})`);

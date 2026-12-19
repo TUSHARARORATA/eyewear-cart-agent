@@ -1,7 +1,7 @@
 import { Catalog, GateResult, Intent, fmtRs } from "../types.js";
 import { mergeIntent, parseIntent } from "../intent/parse.js";
 import { BuildResult, Option, buildCarts } from "../cart/build.js";
-import { evaluate } from "../gate/gate.js";
+import { evaluate, rxBlockers } from "../gate/gate.js";
 
 export interface Step {
   step: string;
@@ -24,6 +24,8 @@ export interface Turn {
   chosen: (Option & { gate: GateResult }) | null;
   /** Plain answer for the shopper. */
   reply: string;
+  /** Reason codes that stopped the turn before any cart was built. */
+  blockedBy?: string[];
   build: Pick<BuildResult, "misses" | "nearest" | "considered">;
   trace: Step[];
   totalMs: number;
@@ -54,6 +56,19 @@ export function runTurn(cat: Catalog, message: string, today: string, prev?: Int
     const now = parseIntent(message, today);
     return prev ? mergeIntent(prev, now) : now;
   }, (i) => JSON.stringify({ colors: i.colors, shapes: i.shapes, size: i.size, budget: i.budget, addOns: i.addOns, city: i.city, deadline: i.deadline, rx: !!i.rx, flags: i.manipulation.length }));
+
+  const rxIssues = timed(trace, "check prescription first (code)", () => rxBlockers(intent),
+    (x) => x.length ? x.map((c) => c.code).join(", ") : "nothing blocking");
+  if (rxIssues.length) {
+    const hardNo = rxIssues.some((c) => c.verdict === "violation");
+    const why = rxIssues.map((c) => c.detail + (c.fix ? ` (${c.fix})` : "")).join("; ");
+    const text = hardNo ? `I can't build a cart for this prescription: ${why}.`
+      : `Your prescription needs a fix before I can build a cart: ${why}. Please check the slip and type the power again.`;
+    const totalMs = Math.round((performance.now() - t0) * 100) / 100;
+    trace.push({ step: "reply", ms: 0, costPaise: 0, detail: text.slice(0, 120) });
+    return { intent, questions: hardNo ? [] : [{ field: "rx", text, options: ["I'll type it"] }], options: [], chosen: null, reply: text,
+      blockedBy: rxIssues.map((c) => c.code), build: { misses: [], nearest: [], considered: 0 }, trace, totalMs, costPaise: 0 };
+  }
 
   const questions = questionsFor(intent);
   const build = timed(trace, "search + build carts (code)", () => buildCarts(cat, intent, today),

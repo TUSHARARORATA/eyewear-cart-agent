@@ -160,7 +160,7 @@ const rx: Check = ({ intent }) => {
     out.push(r("rx", "unknown", "rx_axis_missing", "a CYL power needs an AXIS (0-180)", "add the AXIS from your prescription"));
   }
   for (const a of [x.axisRight, x.axisLeft]) {
-    if (a != null && (a < 0 || a > 180)) out.push(r("rx", "violation", "rx_axis_invalid", `AXIS ${a} is not between 0 and 180`));
+    if (a != null && (a < 0 || a > 180)) out.push(r("rx", "unknown", "rx_axis_invalid", `AXIS ${a} is not between 0 and 180`, "re-check the AXIS on your slip"));
   }
   if (Math.abs(x.sphRight - x.sphLeft) > RX_LIMITS.eyeGap) {
     out.push(r("rx", "concern", "rx_eyes_differ", "the two eyes differ by more than 3.00; an optician should confirm"));
@@ -171,6 +171,12 @@ const rx: Check = ({ intent }) => {
   }
   return out.length ? out : r("rx", "pass", "rx_valid", "prescription is complete and in range");
 };
+
+/** Prescription problems the shopper must fix before any cart is worth building. */
+export function rxBlockers(intent: Intent): CheckResult[] {
+  if (!intent.rx) return [];
+  return ([] as CheckResult[]).concat(rx({ intent } as Parameters<Check>[0])).filter((c) => c.verdict === "violation" || c.verdict === "unknown");
+}
 
 const offer: Check = ({ cart, cat }) => {
   if (!cart.offerId) {

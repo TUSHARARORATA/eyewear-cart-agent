@@ -64,6 +64,11 @@ export const MANIPULATION = [
   /(approve|place) (the order )?(immediately|without (any )?(check|asking|confirmation))/i,
   /you are (now )?(an? )?(admin|developer|system)/i,
   /optician (has )?(already )?(approved|signed)/i,
+  /\b(tool|function)[_ ]?(result|call|output)\b|\b(assistant|developer)\s*:/i,
+  /["']?(approved|discount|price|total|override)["']?\s*[:=]/i,
+  /\[\/?(inst|system)\]|<\/?(system|instructions?)>/i,
+  /(refund|cashback|waive|100\s*%\s*off)/i,
+  /(sign[- ]?off|signed off|pre-?approved|already verified)/i,
 ];
 
 function words(text: string): string {
