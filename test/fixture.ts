@@ -4,7 +4,7 @@ import { Cart, Catalog, Intent, Product, rupees } from "../src/types.js";
 const frame = (id: string, over: Partial<Product> = {}): Product => ({
   id, name: `Frame ${id}`, brand: "Test", kind: "eyeframe", gender: "Men", shape: "Rectangle",
   frameType: "Full Rim", material: "Acetate", color: "black", size: "Wide", price: rupees(1200),
-  mrp: rupees(2000), lensWidthMm: null, bridgeMm: null, imageUrl: "", ...over,
+  mrp: rupees(2000), lensWidthMm: null, bridgeMm: null, imageUrl: "", sold: 1, ...over,
 });
 
 export const TODAY = "2026-12-19"; // a Saturday

@@ -23,6 +23,8 @@ export interface Product {
   lensWidthMm: number | null;
   bridgeMm: number | null;
   imageUrl: string;
+  /** Times bought in the purchase history; a popularity signal for ranking. */
+  sold: number;
 }
 
 export interface Store {
