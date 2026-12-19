@@ -303,6 +303,7 @@ $("#faceuse").onclick = () => {
 };
 
 function renderOptions(t) {
+  $("#opts").after($("#result"));
   $("#result").innerHTML = "";
   if (!t.options.length) { $("#opts").innerHTML = `<p class="muted">No cart meets every rule. ${esc(t.build.nearest.join("; "))}</p>`; return; }
   $("#opts").innerHTML = t.options.map((o, i) => `
@@ -327,6 +328,9 @@ $("#opts").onclick = async (e) => {
   const cls = o.status === "placed" ? "approve" : o.status === "waiting_approval" ? "ask" : "decline";
   $("#result").innerHTML = o.error ? `<p>${esc(o.error)}</p>` :
     `<p><span class="badge ${cls}">${esc(o.status.replace("_", " "))}</span> ${esc(o.id)}: ${esc(o.gate.message)}</p>`;
+  e.target.closest(".opt")?.after($("#result"));
+  if (o.status === "placed") e.target.textContent = "Ordered ✓ (" + o.id + ")";
+  $("#result").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
 function renderTrace(t) {
@@ -366,7 +370,7 @@ $("#queue").onclick = async (e) => {
 
 $("#ask").onsubmit = (e) => { e.preventDefault(); const v = $("#q").value; $("#q").value = ""; send(v); };
 document.querySelectorAll("[data-say]").forEach((b) => b.onclick = () => send(b.dataset.say));
-$("#newchat").onclick = () => { sessionId = null; last = null; $("#log").innerHTML = ""; $("#opts").innerHTML = ""; $("#result").innerHTML = ""; $("#sugg").innerHTML = ""; };
+$("#newchat").onclick = () => { sessionId = null; last = null; $("#log").innerHTML = ""; $("#opts").after($("#result")); $("#opts").innerHTML = ""; $("#result").innerHTML = ""; $("#sugg").innerHTML = ""; };
 
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (Rec) {
