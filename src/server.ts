@@ -112,6 +112,24 @@ app.post("/api/orders/:id/review", async (c) => {
 });
 
 app.get("/api/monitor", (c) => c.json(monitor.status()));
+
+// Product photos for the try-on. Lenskart's image host sends no CORS header, so the browser can't
+// read the pixels to clear the folded arms behind the lenses; this relays images from that host only.
+const images = new Map<string, ArrayBuffer>();
+app.get("/api/img", async (c) => {
+  let url: URL;
+  try { url = new URL(c.req.query("u") ?? ""); } catch { return c.text("bad url", 400); }
+  if (url.protocol !== "https:" || !/^static\d*\.lenskart\.com$/.test(url.hostname)) return c.text("not allowed", 400);
+  let body = images.get(url.href);
+  if (!body) {
+    const r = await fetch(url.href, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (!r?.ok || !r.headers.get("content-type")?.startsWith("image/")) return c.text("unavailable", 502);
+    body = await r.arrayBuffer();
+    if (images.size > 300) images.clear();
+    images.set(url.href, body);
+  }
+  return c.body(body, 200, { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" });
+});
 /** Staff drill: feed the monitor failing turns to show the switch to rules, then reset. */
 app.post("/api/monitor/:act", (c) => {
   const no = staffCheck(c.req.header("x-staff-pin"));

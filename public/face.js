@@ -87,12 +87,12 @@ function show(shape, skin, widthMm, from) {
 
 /** Draws the chosen frame on the face, sized by its real width in mm. */
 function drawFrame(g, lm, w, h, mmPerPx) {
-  if (!overlay?.img.complete || !overlay.img.naturalWidth) return;
+  if (!overlay?.ready) return;
   const a = lm[P.eyeL], b = lm[P.eyeR];
   const cx = (a.x + b.x) / 2 * w, cy = (a.y + b.y) / 2 * h;
   const angle = Math.atan2((b.y - a.y) * h, (b.x - a.x) * w);
   const fw = overlay.widthMm / mmPerPx / FRAME_SHARE;
-  const fh = fw * overlay.img.naturalHeight / overlay.img.naturalWidth;
+  const fh = fw * overlay.img.height / overlay.img.width;
   g.save();
   g.translate(cx, cy + fh * 0.04);
   g.rotate(angle);
@@ -164,13 +164,69 @@ function stop() {
   video?.srcObject?.getTracks().forEach((t) => t.stop());
 }
 
+/**
+ * Catalogue photos show the arms folded behind the lenses, which would sit across the eyes.
+ * Find each lens (white area enclosed by the frame) and clear an ellipse inside it, keeping the rim.
+ * Half-rim frames have no enclosed lens, so they are drawn as they are.
+ */
+function frontOnly(img) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h;
+  const g = cv.getContext("2d");
+  g.drawImage(img, 0, 0);
+  const im = g.getImageData(0, 0, w, h), d = im.data, n = w * h;
+  const frame = new Uint8Array(n);
+  for (let i = 0; i < n; i++) frame[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3 < 215 ? 1 : 0;
+  // 0 = unvisited, 1 = outside, 2+ = enclosed white component id
+  const label = new Int32Array(n), stack = new Int32Array(n);
+  const fill = (seed, id) => {
+    let top = 0, size = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    stack[top++] = seed; label[seed] = id;
+    while (top) {
+      const i = stack[--top], x = i % w, y = (i / w) | 0;
+      size++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
+        if (j >= 0 && !label[j] && !frame[j]) { label[j] = id; stack[top++] = j; }
+      }
+    }
+    return { size, x0, x1, y0, y1, cx: (x0 + x1) / 2 };
+  };
+  for (let x = 0; x < w; x++) for (const y of [0, h - 1]) { const i = y * w + x; if (!frame[i] && !label[i]) fill(i, 1); }
+  for (let y = 0; y < h; y++) for (const x of [0, w - 1]) { const i = y * w + x; if (!frame[i] && !label[i]) fill(i, 1); }
+  const holes = [];
+  for (let i = 0, id = 2; i < n; i++) if (!frame[i] && !label[i]) holes.push(fill(i, id++));
+  const minSize = n * 0.004;
+  for (const left of [true, false]) {
+    const side = holes.filter((c) => c.size > minSize && (c.cx < w / 2) === left);
+    if (!side.length) continue;
+    const big = Math.max(...side.map((c) => c.size));
+    const parts = side.filter((c) => c.size >= big * 0.15);
+    const x0 = Math.min(...parts.map((c) => c.x0)), x1 = Math.max(...parts.map((c) => c.x1));
+    const y0 = Math.min(...parts.map((c) => c.y0)), y1 = Math.max(...parts.map((c) => c.y1));
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2 * 0.96, ry = (y1 - y0) / 2 * 0.96;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 > 1) continue;
+      const k = (y * w + x) * 4;
+      d[k] = d[k + 1] = d[k + 2] = 255;
+    }
+  }
+  g.putImageData(im, 0, 0);
+  return cv;
+}
+
 /** Show a product on the face. widthMm is the frame's real width from the catalogue. */
 export function tryOn(imageUrl, widthMm, name) {
   const img = new Image();
-  img.src = imageUrl;
-  overlay = { img, widthMm: widthMm || 138 };
+  const mine = { img, widthMm: widthMm || 138, ready: false };
+  overlay = mine;
+  img.onload = () => {
+    try { mine.img = frontOnly(img); } catch { mine.img = img; }
+    mine.ready = true;
+    if (still && overlay === mine) paint(still, still.lm, still.naturalWidth, still.naturalHeight);
+  };
+  img.src = `/api/img?u=${encodeURIComponent(imageUrl)}`;
   $("#tryname").textContent = name ? `Trying on: ${name}` : "";
-  if (still) img.onload = () => paint(still, still.lm, still.naturalWidth, still.naturalHeight);
   if (!running && !still) $("#facenote").textContent = "Open the camera or upload a selfie to see it on your face.";
 }
 
