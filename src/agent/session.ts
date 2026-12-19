@@ -159,8 +159,12 @@ export function confirm(cat: Catalog, sessionId: string, index: number, today: s
 }
 
 /** A placed order joins the shopper's history, so the next chat can say "same power as last time". */
+/** Shoppers whose memory changed since start, saved to disk so the next session (or a restart) sees it. */
+export const touched = new Set<Customer>();
+
 export function rememberOrder(c: Customer | undefined, o: Order, today: string): void {
   if (!c) return;
+  touched.add(c);
   const p = o.option.product;
   c.purchases.unshift({ date: today, productId: p.id, shape: p.shape, color: p.color, size: p.size });
   if (o.intent.rx && !o.intent.rxFrom) c.lastRx = { rx: o.intent.rx, date: today };

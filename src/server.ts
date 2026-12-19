@@ -2,7 +2,9 @@ import { Hono } from "hono";
 import { serve } from "@hono/node-server";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { loadCatalog } from "./data/catalog.js";
-import { chat, confirm, orders, review } from "./agent/session.js";
+import { chat, confirm, orders, review, touched } from "./agent/session.js";
+import { Monitor } from "./agent/monitor.js";
+import { mkdirSync } from "node:fs";
 import { runEval } from "./eval/run.js";
 import { evalFile } from "./eval/files.js";
 import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
@@ -19,6 +21,24 @@ const ai = defaultClient();
 const customers = loadCustomers(cat.byId);
 const today = () => process.env.TODAY ?? new Date().toISOString().slice(0, 10);
 const CAPTURED = "evals/captured.json";
+const monitor = new Monitor();
+
+/** Orders and shopper memory survive a restart (runs/ is git-ignored: it holds prescriptions). */
+const STATE = "runs/state.json";
+if (existsSync(STATE)) {
+  const saved = JSON.parse(readFileSync(STATE, "utf8"));
+  for (const m of saved.customers ?? []) {
+    const c = customers.get(m.id);
+    if (c) { Object.assign(c, { purchases: m.purchases, lastRx: m.lastRx, city: m.city }); touched.add(c); }
+  }
+  orders.push(...(saved.orders ?? []));
+  console.log(`Restored ${orders.length} orders and ${touched.size} shopper memories from ${STATE}`);
+}
+function saveState() {
+  mkdirSync("runs", { recursive: true });
+  const mem = [...touched].map((c) => ({ id: c.id, purchases: c.purchases, lastRx: c.lastRx, city: c.city }));
+  writeFileSync(STATE, JSON.stringify({ savedAt: new Date().toISOString(), orders, customers: mem }));
+}
 
 app.get("/", (c) => c.html(readFileSync("public/index.html", "utf8")));
 app.get("/face.js", (c) => c.body(readFileSync("public/face.js", "utf8"), 200, { "content-type": "text/javascript; charset=utf-8" }));
@@ -33,7 +53,11 @@ app.get("/api/info", (c) => c.json({
 app.post("/api/chat", async (c) => {
   const { sessionId, message, customerId, face } = await c.req.json<{ sessionId?: string; message: string; customerId?: string; face?: unknown }>();
   if (!message?.trim()) return c.json({ error: "empty message" }, 400);
-  return c.json(await chat(cat, ai, sessionId, message.slice(0, 2000), today(), customerId ? customers.get(customerId) : undefined, faceFromInput(face)));
+  const client = ai && !monitor.fallback() ? ai : null;
+  const t = await chat(cat, client, sessionId, message.slice(0, 2000), today(), customerId ? customers.get(customerId) : undefined, faceFromInput(face));
+  if (client) monitor.record({ ms: t.totalMs, costPaise: t.costPaise, degraded: t.trace.some((x) => /degraded/.test(`${x.step} ${x.detail ?? ""}`)), noCart: !t.options.length && !t.questions.length });
+  if (ai && !client) t.trace.unshift({ step: "monitor: AI reader paused (code)", ms: 0, costPaise: 0, detail: monitor.status().reason ?? "safe fallback" });
+  return c.json(t);
 });
 
 /** A few returning shoppers (synthetic) to demo memory and the stylist: one per face shape, most orders first. */
@@ -54,7 +78,9 @@ app.get("/api/customers", (c) => c.json(demoShoppers.map((x) => ({
 
 app.post("/api/confirm", async (c) => {
   const { sessionId, index } = await c.req.json<{ sessionId: string; index: number }>();
-  return c.json(confirm(cat, sessionId, Number(index) || 0, today()));
+  const o = confirm(cat, sessionId, Number(index) || 0, today());
+  if ("id" in o) saveState();
+  return c.json(o);
 });
 
 /** Orders hold prescriptions, and only staff may approve. A shopper's browser never has the PIN. */
@@ -80,7 +106,19 @@ app.post("/api/orders/:id/review", async (c) => {
   const no = staffCheck(c.req.header("x-staff-pin"));
   if (no) return c.json(no.body, no.status);
   const { action, reviewer } = await c.req.json<{ action: "approve" | "reject"; reviewer?: string }>();
-  return c.json(review(cat, c.req.param("id"), action, `${(reviewer ?? "optician").slice(0, 40)} (staff PIN)`, today()));
+  const r = review(cat, c.req.param("id"), action, `${(reviewer ?? "optician").slice(0, 40)} (staff PIN)`, today());
+  saveState();
+  return c.json(r);
+});
+
+app.get("/api/monitor", (c) => c.json(monitor.status()));
+/** Staff drill: feed the monitor failing turns to show the switch to rules, then reset. */
+app.post("/api/monitor/:act", (c) => {
+  const no = staffCheck(c.req.header("x-staff-pin"));
+  if (no) return c.json(no.body, no.status);
+  if (c.req.param("act") === "drill") for (let i = 0; i < 10; i++) monitor.record({ ms: 9000, costPaise: 0, degraded: true, noCart: false });
+  else monitor.reset();
+  return c.json(monitor.status());
 });
 
 app.post("/api/eval/run", async (c) => {

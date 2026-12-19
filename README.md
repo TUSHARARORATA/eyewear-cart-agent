@@ -23,6 +23,16 @@ GrowthX Vision Hack x Lenskart, Bengaluru, 19 Dec 2026 · Track 04 Agentic Shopp
 - [Project layout](#project-layout)
 - [Honest limits and next steps](#honest-limits-and-next-steps)
 
+## Rubric evidence (all of it runs live)
+
+| Area | What you can check in the app or repo |
+|---|---|
+| Job done | Blind sets written by agents that never saw the code: 40/40 requests and 14/15 multi-turn chats (55 cases, 98%), 0 wrong carts. Hinglish, Hindi script, prescriptions, tricks, mid-flow changes. |
+| Grounding and memory | Customer, prescription, order, store and stock are linked records. A placed order updates the shopper's memory (last prescription, size, city) and is saved to disk, so it survives a restart and the next session. Conflicts are resolved in the open: two powers that disagree are asked about, a prescription over a year old is held, a city typed now beats the remembered one. |
+| Verification and post-deploy loop | 14-check code gate before any cart; independent cart verifier in the evals; step-by-step trace with time and cost. A live monitor (Proof tab) watches every AI turn: if p95 time, model failures or spend drift past a limit it switches the AI reader off and the rules keep serving, and logs why. A no-cart spike is flagged for a person. Any wrong answer becomes a test with one button. |
+| Actions, guard and people | A separate guard model plus a rule guard; risk tiers: safe carts close on their own, concerns go to an optician with the reason (an approval packet), rule breaks are blocked even for staff; staff PIN with lockout; the cart is checked again at Confirm. |
+| Latency, cost and impact | Rules first (Rs 0), Claude Haiku 5.5, Claude Sonnet 5.5 only when unsure; cost estimated before each call, Rs 1 cap. p95 218 ms with 25 shoppers at once. At 100M messages a month the AI bill is at most about Rs 80 lakh (Rs 0.08 each), less because rules read clear messages for free. On Lenskart's 169,837 orders the fit check would have stopped 41% of all returns. |
+
 ## The problem
 
 A shopper types: *"black rectangle frames for a wide face, under Rs 2,000, blue-cut lenses, delivered to Pune by Friday."*
@@ -73,7 +83,7 @@ Needs Node 20 or newer.
 
 ```bash
 npm install
-npm test                          # 122 tests, no data or key needed
+npm test                          # 126 tests, no data or key needed
 python scripts/prep_track2.py /path/to/track2/public /path/to/data/track2   # once (pandas, pyarrow)
 DATA_DIR=/path/to/data npm start  # http://localhost:8787
 ```
@@ -126,7 +136,7 @@ All numbers come from `npm test`, `npm run eval` and `npm run load` (saved in `d
 
 | Test | Result |
 |---|---|
-| Unit and safety tests | 122 / 122 pass |
+| Unit and safety tests | 126 / 126 pass |
 | Conversations (`evals/conversations.json`): 18 multi-turn chats with the judges' stress tests, checked against hand-written facts (price cap, city, colour, add-on removed, reply wording), not the agent's own reading. Written by us after a review found bugs, so these are regression tests | 18 / 18, 0 wrong carts. One expectation was corrected, with a note in the file: CYL -7 is past the online limit, so "no" is right, not "ask" |
 | Practice requests (`evals/practice.json`, written by us) | 28 / 28, 0 wrong carts, p95 21 ms |
 | Blind conversations (`evals/conversations-blind.json`, 15 multi-turn chats written by a separate agent that never saw the code: Hinglish, Hindi script, coupons, haggling, past dates, prescriptions) | First run: 14 / 15, **0 wrong carts**. It then caught a real bug ("prescription dated 2 Nov" was read as the delivery date), now fixed and tested. Now 14 / 15: the one left is a label we disagree with on purpose. For a date that has already passed, the writer expects "no cart"; we hold the cart and ask for a new date, so the shopper is not lost |

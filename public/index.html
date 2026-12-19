@@ -143,6 +143,10 @@
       <h2>Returns it would have prevented</h2>
       <div id="impact" class="stats"><p class="muted">Loading...</p></div>
       <p id="impactnote" class="muted"></p>
+      <h2>Live monitor (post-deploy)</h2>
+      <p class="muted">Watches every live AI turn. If replies get slow, the model keeps failing, or spend drifts, it switches the AI reader off and the rules keep serving, then logs why.</p>
+      <div id="monitor" aria-live="polite"><p class="muted">Loading...</p></div>
+      <p><button class="ghost" id="mondrill">Drill: simulate a model outage (staff)</button> <button class="ghost" id="monreset">Reset (staff)</button></p>
       <h2>Stress tests</h2>
       <p class="muted">The three live checks judges run. Each sends a real request.</p>
       <div class="chips">
@@ -219,6 +223,20 @@ function openDialog(dialog) {
     dialog.showModal();
   });
 }
+
+function showMonitor(m) {
+  if (!m || m.error) { $("#monitor").innerHTML = `<p>${esc(m?.error ?? "unavailable")}</p>`; return; }
+  const w = m.window;
+  $("#monitor").innerHTML = `<p><strong>${esc(m.mode)}</strong>${m.reason ? ": " + esc(m.reason) : ""}</p>
+    <p class="muted">Last ${w.n} AI turns: p95 ${w.p95Ms} ms, ${w.avgPaise} paise average, ${Math.round(w.degradedShare * 100)}% model failures, ${Math.round(w.noCartShare * 100)}% no cart.</p>
+    ${m.events.length ? `<ul>${m.events.map((e) => `<li>${esc(e.at.slice(11, 19))} ${esc(e.what)}</li>`).join("")}</ul>` : ""}`;
+}
+async function loadMonitor() { showMonitor(await api("/api/monitor")); }
+document.addEventListener("click", async (e) => {
+  if (e.target.id === "mondrill") showMonitor(await api("/api/monitor/drill", {}, true));
+  if (e.target.id === "monreset") showMonitor(await api("/api/monitor/reset", {}, true));
+  if (e.target.id === "t-proof") loadMonitor();
+});
 
 async function api(path, body, staff = false) {
   async function request() {
