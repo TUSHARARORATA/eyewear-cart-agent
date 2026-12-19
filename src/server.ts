@@ -4,6 +4,7 @@ import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { loadCatalog } from "./data/catalog.js";
 import { chat, confirm, orders, review } from "./agent/session.js";
 import { runEval } from "./eval/run.js";
+import { evalFile } from "./eval/files.js";
 import { ASK_THRESHOLD, CONCERN_WEIGHTS, RX_LIMITS } from "./gate/gate.js";
 import { FACTORS, FACTORS_WITH_FACE } from "./cart/build.js";
 import { STYLE_WEIGHTS } from "./style/style.js";
@@ -84,7 +85,7 @@ app.post("/api/orders/:id/review", async (c) => {
 
 app.post("/api/eval/run", async (c) => {
   const { file, useAi } = await c.req.json<{ file?: string; useAi?: boolean }>().catch(() => ({ file: undefined, useAi: false }));
-  const f = file === "captured" ? CAPTURED : file === "conversations" ? "evals/conversations.json" : "evals/practice.json";
+  const f = evalFile(file);
   if (!existsSync(f)) return c.json({ error: "no cases yet" }, 404);
   return c.json(await runEval(f, process.env.EVAL_TODAY ?? "2026-12-19", useAi ? ai : null));
 });

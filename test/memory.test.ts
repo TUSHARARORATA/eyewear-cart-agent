@@ -38,3 +38,26 @@ describe("memory from past orders", () => {
     expect(runTurn(testCatalog(), "blue round frames for a wide face to Pune", TODAY, undefined, c).intent.size).toBe("Wide");
   });
 });
+
+it("remembers delivery city without overriding explicit destinations", () => {
+  const c = customersFrom([row("2026-09-10", "-2.00")]).get("C1")!;
+  c.city = "Bangalore";
+  const cat = testCatalog();
+
+  const remembered = runTurn(cat, "black frames under 3000", TODAY, undefined, c);
+  const explicitAlias = runTurn(cat, "black frames to Bangalore", TODAY, undefined, c);
+  expect(remembered.intent.city).toBeTruthy();
+  expect(remembered.intent.city).toBe(explicitAlias.intent.city);
+  expect(remembered.trace.some(s => s.step.startsWith("memory") && s.detail.includes(remembered.intent.city!))).toBe(true);
+  expect(remembered.reply).toContain("saved delivery city");
+
+  const explicit = runTurn(cat, "black frames to Mumbai", TODAY, undefined, c);
+  expect(explicit.intent.city).toBe("Mumbai");
+
+  const unknown = runTurn(cat, "black frames deliver to Leh", TODAY, undefined, c);
+  expect(unknown.intent.city).toBeNull();
+  expect(unknown.intent.cityAsked).toBe("Leh");
+
+  c.city = "Pune";
+  expect(runTurn(cat, "black frames under 3000", TODAY, undefined, c).intent.city).toBe("Pune");
+});

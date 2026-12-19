@@ -75,7 +75,7 @@ export async function chat(cat: Catalog, client: LlmClient | null, sessionId: st
     const total = priced.cart.total;
     s.intent = { ...s.intent, kind: s.intent.kind ?? priced.product.kind, priceBelow: r === "cheaper" ? total : undefined, priceAbove: r === "premium" ? total : undefined };
   }
-  const t = client ? await runTurnAI(cat, client, message, today, s.intent, customer, face) : runTurn(cat, message, today, s.intent, customer, face);
+  const t = client ? await runTurnAI(cat, client, message, today, s.intent, s.customer, face) : runTurn(cat, message, today, s.intent, s.customer, face);
   if (priced && last && !t.options.length) {
     const reply = r === "cheaper"
       ? `${fmtRs(priced.cart.total)} is already the lowest price I can find for this look. These are still your best options; tell me a colour or shape to see others.`

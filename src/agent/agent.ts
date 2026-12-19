@@ -70,7 +70,12 @@ export function runTurn(cat: Catalog, message: string, today: string, prev?: Int
     const now = parseIntent(message, today);
     return prev ? mergeIntent(prev, now) : now;
   }, intentSummary);
-  return decide(cat, remember(read, customer, message, trace, face), today, trace, t0);
+  const remembered = remember(read, customer, message, today, trace, face);
+  const turn = decide(cat, remembered, today, trace, t0);
+  if (!read.city && remembered.city) {
+    turn.reply = `Using your saved delivery city, ${remembered.city}. Tell me if it has changed. ${turn.reply}`;
+  }
+  return turn;
 }
 
 /** Turn with the AI reader and guard model when a client is given; falls back to rules inside `understand`. */
@@ -80,17 +85,22 @@ export async function runTurnAI(cat: Catalog, client: LlmClient | null, message:
   const read = prev ? mergeIntent(prev, now) : now;
   const trace: Step[] = [...steps];
   trace.push({ step: "understood as", ms: 0, costPaise: 0, detail: intentSummary(read) });
-  return decide(cat, remember(read, customer, message, trace, face), today, trace, t0);
+  const remembered = remember(read, customer, message, today, trace, face);
+  const turn = decide(cat, remembered, today, trace, t0);
+  if (!read.city && remembered.city) {
+    turn.reply = `Using your saved delivery city, ${remembered.city}. Tell me if it has changed. ${turn.reply}`;
+  }
+  return turn;
 }
 
-function remember(read: Intent, customer: Customer | undefined, message: string, trace: Step[], face?: Face): Intent {
+function remember(read: Intent, customer: Customer | undefined, message: string, today: string, trace: Step[], face?: Face): Intent {
   let intent = read;
   if (face) {
     intent = { ...intent, face };
     trace.push({ step: "face (camera)", ms: 0, costPaise: 0, detail: `${face.shape} face${face.skinTone ? `, ${face.skinTone}` : ""}${face.fitMinMm != null ? `, fits ${face.fitMinMm}-${face.fitMaxMm} mm` : ""}` });
   }
   if (!customer) return intent;
-  const m = recall(intent, customer, message);
+  const m = recall(intent, customer, message, today);
   trace.push({ step: "memory: past orders", ms: 0, costPaise: 0, detail: m.notes.length ? `used ${m.notes.join("; ")}` : `${customer.purchases.length} past orders; nothing needed` });
   return m.intent;
 }
