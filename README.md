@@ -6,11 +6,11 @@
 
 GrowthX Vision Hack x Lenskart, Bengaluru, 19 Dec 2026 · Track 04 Agentic Shopping · TypeScript, Node, Hono, MediaPipe (in the browser), Amazon Bedrock or OpenAI (optional)
 
-**[Demo video (3 min)](https://www.loom.com/share/f84bd4f24fb54b188ddd17260c00f456)** · [Pitch deck (PDF)](docs/CartCheck-Pitch.pdf) · [Run it in 60 seconds](#try-it-in-60-seconds) · [How it works](#how-it-works) · [Results](#results) · [Decision rules](docs/decision-rules.md)
+**[Watch on YouTube (3 min)](https://youtu.be/BD4Jw7Q-iEA)** · [Loom (hackathon submission)](https://www.loom.com/share/f84bd4f24fb54b188ddd17260c00f456) · [Pitch deck (PDF)](docs/CartCheck-Pitch.pdf) · [Run it in 60 seconds](#try-it-in-60-seconds) · [How it works](#how-it-works) · [Results](#results) · [Decision rules](docs/decision-rules.md)
 
 </div>
 
-[![Stylist: the shopper's face is read on the device, the frame is tried on at its real width, and every pick says why it suits her. Click to watch the demo video](docs/media/stylist.png)](https://www.loom.com/share/f84bd4f24fb54b188ddd17260c00f456)
+[![Stylist: the shopper's face is read on the device, the frame is tried on at its real width, and every pick says why it suits her. Click to watch the demo video](docs/media/stylist.png)](https://youtu.be/BD4Jw7Q-iEA)
 
 ## Contents
 
