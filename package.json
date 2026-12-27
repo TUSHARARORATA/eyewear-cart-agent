@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "load": "tsx src/eval/load.ts",
     "snapshot": "tsx src/eval/snapshot.ts",
+    "build:pages": "node scripts/build-pages.mjs",
     "ai:check": "tsx scripts/ai-check.ts"
   },
   "dependencies": {
